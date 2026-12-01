@@ -147,11 +147,20 @@ def build_application(settings: Settings) -> Application:
     return application
 
 
+def _ensure_event_loop() -> None:
+    """Ensure a current asyncio event loop exists on MainThread (required in Python 3.14+)."""
+    try:
+        asyncio.get_event_loop()
+    except RuntimeError:
+        asyncio.set_event_loop(asyncio.new_event_loop())
+
+
 def run_bot() -> int:
     """Load settings, configure logging, and run the Telegram polling loop."""
     settings = load_settings()
     configure_logging(settings.log_dir, level=settings.log_level)
     logger.info("Starting remote-download-manager for authorized user %s", settings.authorized_user_id)
+    _ensure_event_loop()
     app = build_application(settings)
     app.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=False)
     ctx: BotContext = app.bot_data["ctx"]

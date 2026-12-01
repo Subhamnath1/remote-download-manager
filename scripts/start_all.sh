@@ -30,6 +30,11 @@ SESSION_FILE="$(resolve_path "${SESSION_FILE:-./data/aria2.session}")"
 STATE_DB_PATH="$(resolve_path "${STATE_DB_PATH:-./data/bot_state.db}")"
 LOG_DIR="$(resolve_path "${LOG_DIR:-./logs}")"
 ARIA2_RPC_PORT="${ARIA2_RPC_PORT:-6800}"
+if [ -z "${ARIA2_RPC_SECRET:-}" ]; then
+    ARIA2_RPC_SECRET="$(python -c 'import secrets; print(secrets.token_hex(16))')"
+    printf "\nARIA2_RPC_SECRET=%s\n" "$ARIA2_RPC_SECRET" >> "$PROJECT_DIR/.env"
+    export ARIA2_RPC_SECRET
+fi
 MAX_CONCURRENT_DOWNLOADS="${MAX_CONCURRENT_DOWNLOADS:-3}"
 RUNTIME_CONF="$PROJECT_DIR/config/aria2.runtime.conf"
 PID_DIR="$PROJECT_DIR/data/pids"

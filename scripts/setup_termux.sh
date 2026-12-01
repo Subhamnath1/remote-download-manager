@@ -16,7 +16,7 @@ else
 fi
 
 echo "[3/4] Installing Python dependencies..."
-python -m pip install --upgrade pip
+# Note: Do NOT run `pip install --upgrade pip` on Termux (forbidden by Termux python-pip)
 python -m pip install -e .
 
 if [ ! -f "$PROJECT_DIR/.env" ]; then
@@ -26,7 +26,13 @@ if [ ! -f "$PROJECT_DIR/.env" ]; then
     echo "[4/4] Created .env from .env.example with a generated ARIA2_RPC_SECRET."
     echo "      IMPORTANT: Edit .env and set TELEGRAM_BOT_TOKEN and AUTHORIZED_USER_ID."
 else
-    echo "[4/4] .env already exists; skipping creation."
+    if ! grep -q '^ARIA2_RPC_SECRET=' "$PROJECT_DIR/.env"; then
+        RANDOM_SECRET="$(python -c 'import secrets; print(secrets.token_hex(16))')"
+        printf "\nARIA2_RPC_PORT=6800\nARIA2_RPC_URL=http://127.0.0.1:6800/jsonrpc\nARIA2_RPC_SECRET=%s\n" "$RANDOM_SECRET" >> "$PROJECT_DIR/.env"
+        echo "[4/4] Appended generated ARIA2_RPC_SECRET to existing .env."
+    else
+        echo "[4/4] .env already exists; skipping creation."
+    fi
 fi
 
 chmod +x "$PROJECT_DIR/scripts/"*.sh

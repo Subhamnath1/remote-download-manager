@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from telegram.ext import ApplicationHandlerStop
 
+from bot.app import _ensure_event_loop
 from bot.handlers.commands import cmd_update
 from bot.middleware import make_auth_middleware
 from bot.ui.keyboards import build_task_keyboard
@@ -89,4 +90,25 @@ async def test_cmd_update_triggers_restart_on_changes(tmp_path, monkeypatch: pyt
     await cmd_update(update, context)  # type: ignore[arg-type]
     assert app_ctx.restart_requested is True
     application.stop_running.assert_called_once()
+
+
+def test_ensure_event_loop_creates_loop_when_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    created: list[asyncio.AbstractEventLoop] = []
+    orig_new_loop = asyncio.new_event_loop
+    fake_loop = orig_new_loop()
+    try:
+        def fake_get_loop():
+            raise RuntimeError("There is no current event loop in thread 'MainThread'.")
+
+        monkeypatch.setattr(asyncio, "get_event_loop", fake_get_loop)
+        monkeypatch.setattr(asyncio, "new_event_loop", lambda: fake_loop)
+        monkeypatch.setattr(asyncio, "set_event_loop", lambda lp: created.append(lp))
+
+        _ensure_event_loop()
+        assert created == [fake_loop]
+    finally:
+        fake_loop.close()
+
 
