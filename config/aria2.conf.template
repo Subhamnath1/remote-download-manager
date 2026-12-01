@@ -1,0 +1,44 @@
+# aria2c configuration template for headless Termux execution
+# Runtime values (${...}) are rendered by scripts/start_all.sh into config/aria2.runtime.conf
+
+# --- RPC & Security ---
+enable-rpc=true
+rpc-listen-all=false
+rpc-listen-port=${ARIA2_RPC_PORT}
+rpc-secret=${ARIA2_RPC_SECRET}
+rpc-allow-origin-all=false
+
+# --- Directories & Session Persistence ---
+dir=${DOWNLOAD_DIR}
+input-file=${SESSION_FILE}
+save-session=${SESSION_FILE}
+save-session-interval=30
+force-save=true
+continue=true
+auto-file-renaming=false
+allow-overwrite=false
+
+# --- Multi-Connection Speed & Termux Disk Tuning ---
+max-concurrent-downloads=${MAX_CONCURRENT_DOWNLOADS}
+max-connection-per-server=8
+split=8
+min-split-size=5M
+# 'trunc' avoids slow falloc/prealloc issues on Android shared/F2FS storage
+file-allocation=trunc
+disk-cache=32M
+
+# --- Network Resilience ---
+max-tries=0
+retry-wait=10
+timeout=30
+connect-timeout=15
+check-certificate=true
+follow-metalink=true
+follow-torrent=true
+user-agent=Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36
+
+# --- Logging ---
+log=${LOG_DIR}/aria2.log
+log-level=notice
+console-log-level=warn
+quiet=true
