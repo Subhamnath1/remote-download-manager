@@ -1,14 +1,24 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Copy to ~/.termux/boot/start-remote-dl.sh and run: chmod +x ~/.termux/boot/start-remote-dl.sh
+# Installed to ~/.termux/boot/start-remote-dl.sh by scripts/install_24x7.sh
 
-termux-wake-lock
+if command -v termux-wake-lock >/dev/null 2>&1; then
+    timeout 4 termux-wake-lock || true
+fi
 
-# Wait briefly for Wi-Fi and Android shared storage mount after boot
-sleep 10
+# Wait up to 30s after phone boot for storage & Wi-Fi/mobile network
+for _ in $(seq 1 15); do
+    if [ -d "/sdcard/Download" ] && ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1; then
+        break
+    fi
+    sleep 2
+done
 
-# Update this path to where you cloned/copied remote-download-manager in Termux
+# Start SSH server automatically on reboot if installed
+if command -v sshd >/dev/null 2>&1; then
+    sshd || true
+fi
+
 PROJECT_DIR="$HOME/remote-download-manager"
-
-if [ -x "$PROJECT_DIR/scripts/start_all.sh" ]; then
-    nohup "$PROJECT_DIR/scripts/start_all.sh" >> "$PROJECT_DIR/logs/supervisor.log" 2>&1 &
+if [ -x "$PROJECT_DIR/scripts/ensure_running.sh" ]; then
+    "$PROJECT_DIR/scripts/ensure_running.sh"
 fi

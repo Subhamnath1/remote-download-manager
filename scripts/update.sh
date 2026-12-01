@@ -37,7 +37,7 @@ if [ "$RESTART" -eq 1 ]; then
     echo "[4/4] Restarting aria2c and Telegram bot..."
     "$PROJECT_DIR/scripts/stop_all.sh" || true
     mkdir -p "$PROJECT_DIR/logs"
-    nohup "$PROJECT_DIR/scripts/start_all.sh" </dev/null >> "$PROJECT_DIR/logs/supervisor.log" 2>&1 &
+    "$PROJECT_DIR/scripts/ensure_running.sh"
     sleep 3
     echo "Running processes:"
     pgrep -af "aria2c|main.py" || true

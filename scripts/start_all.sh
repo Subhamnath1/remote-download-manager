@@ -57,13 +57,27 @@ ARIA2_PID_FILE="$PID_DIR/aria2.pid"
 mkdir -p "$DOWNLOAD_DIR" "$(dirname "$SESSION_FILE")" "$(dirname "$STATE_DB_PATH")" "$LOG_DIR" "$PID_DIR"
 touch "$SESSION_FILE"
 
+# Idempotent single-instance guard so boot/cron/JobScheduler never spawn duplicates
+if [ -f "$SUPERVISOR_PID_FILE" ] && kill -0 "$(cat "$SUPERVISOR_PID_FILE")" 2>/dev/null; then
+    echo "Supervisor already running (PID $(cat "$SUPERVISOR_PID_FILE"))."
+    exit 0
+fi
+
+# Wait up to 30s for Android emulated storage (/sdcard) to mount after a reboot
+for _ in $(seq 1 15); do
+    if [ -w "$DOWNLOAD_DIR" ]; then
+        break
+    fi
+    sleep 2
+done
+
 if [ ! -w "$DOWNLOAD_DIR" ]; then
     echo "ERROR: Download directory is not writable: $DOWNLOAD_DIR" >&2
     exit 1
 fi
 
 if command -v termux-wake-lock >/dev/null 2>&1; then
-    termux-wake-lock || true
+    timeout 4 termux-wake-lock || true
 fi
 
 render_aria2_conf() {
