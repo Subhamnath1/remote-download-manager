@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import logging
 import os
+import platform
+import re
 from dataclasses import dataclass
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_SAFE_DEVICE_ID_RE = re.compile(r"[^a-zA-Z0-9_-]+")
 
 
 class ConfigError(ValueError):
@@ -71,6 +74,15 @@ class Settings:
     telegram_edit_min_interval: float
     max_concurrent_downloads: int
     log_level: str
+    cloudflare_hub_ws_url: str | None = None
+    device_auth_token: str | None = None
+    device_id: str = "device-1"
+    device_name: str = "Remote Device"
+
+    @property
+    def is_cloud_agent_mode(self) -> bool:
+        """Return True when configured to connect outbound to Cloudflare Hub."""
+        return bool(self.cloudflare_hub_ws_url)
 
     def ensure_directories(self) -> None:
         """Create required runtime directories and touch the aria2 session file."""
@@ -80,6 +92,11 @@ class Settings:
         self.log_dir.mkdir(parents=True, exist_ok=True)
         if not self.session_file.exists():
             self.session_file.touch()
+
+
+def _sanitize_device_id(raw: str) -> str:
+    cleaned = _SAFE_DEVICE_ID_RE.sub("-", raw.strip()).strip("-")[:20]
+    return cleaned or "device-1"
 
 
 def load_settings(env_file: Path | None = None, base_dir: Path = PROJECT_ROOT) -> Settings:
@@ -96,26 +113,45 @@ def load_settings(env_file: Path | None = None, base_dir: Path = PROJECT_ROOT) -
         ConfigError: If required security or connection settings are invalid.
     """
     target_env = env_file or (base_dir / ".env")
+    env_map: dict[str, str] = {}
     if target_env.exists():
-        load_dotenv(dotenv_path=target_env, override=False)
+        for k, v in dotenv_values(target_env).items():
+            if v is not None:
+                env_map[k] = v
+    # Process environment takes precedence over .env values (same as override=False)
+    for k, v in os.environ.items():
+        env_map[k] = v
 
-    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-    if not token or token == "replace_with_botfather_token":
-        raise ConfigError("TELEGRAM_BOT_TOKEN is not configured in .env")
+    cloud_ws_url = env_map.get("CLOUDFLARE_HUB_WS_URL", "").strip() or None
+    device_auth_token = env_map.get("DEVICE_AUTH_TOKEN", "").strip() or None
 
-    user_id = _parse_int("AUTHORIZED_USER_ID", os.getenv("AUTHORIZED_USER_ID"), min_val=1)
+    token = env_map.get("TELEGRAM_BOT_TOKEN", "").strip()
+    raw_user_id = env_map.get("AUTHORIZED_USER_ID")
 
-    rpc_secret = os.getenv("ARIA2_RPC_SECRET", "").strip()
+    if cloud_ws_url:
+        if not device_auth_token or device_auth_token == "replace_with_shared_device_secret":
+            raise ConfigError("DEVICE_AUTH_TOKEN is required when CLOUDFLARE_HUB_WS_URL is set")
+        user_id = _parse_int("AUTHORIZED_USER_ID", raw_user_id or "1", min_val=0)
+    else:
+        if not token or token == "replace_with_botfather_token":
+            raise ConfigError("TELEGRAM_BOT_TOKEN is not configured in .env")
+        user_id = _parse_int("AUTHORIZED_USER_ID", raw_user_id, min_val=1)
+
+    rpc_secret = env_map.get("ARIA2_RPC_SECRET", "").strip()
     if not rpc_secret or rpc_secret == "replace_with_strong_random_secret":
         raise ConfigError("ARIA2_RPC_SECRET must be set to a non-empty secret token")
 
-    rpc_port = _parse_int("ARIA2_RPC_PORT", os.getenv("ARIA2_RPC_PORT"), default=6800, min_val=1024)
-    rpc_url = os.getenv("ARIA2_RPC_URL", f"http://127.0.0.1:{rpc_port}/jsonrpc").strip()
+    rpc_port = _parse_int("ARIA2_RPC_PORT", env_map.get("ARIA2_RPC_PORT"), default=6800, min_val=1024)
+    rpc_url = env_map.get("ARIA2_RPC_URL", f"http://127.0.0.1:{rpc_port}/jsonrpc").strip()
 
-    download_dir = _resolve_path(os.getenv("DOWNLOAD_DIR", "./downloads"), base_dir)
-    session_file = _resolve_path(os.getenv("SESSION_FILE", "./data/aria2.session"), base_dir)
-    state_db_path = _resolve_path(os.getenv("STATE_DB_PATH", "./data/bot_state.db"), base_dir)
-    log_dir = _resolve_path(os.getenv("LOG_DIR", "./logs"), base_dir)
+    download_dir = _resolve_path(env_map.get("DOWNLOAD_DIR", "./downloads"), base_dir)
+    session_file = _resolve_path(env_map.get("SESSION_FILE", "./data/aria2.session"), base_dir)
+    state_db_path = _resolve_path(env_map.get("STATE_DB_PATH", "./data/bot_state.db"), base_dir)
+    log_dir = _resolve_path(env_map.get("LOG_DIR", "./logs"), base_dir)
+
+    default_node = platform.node() or "device-1"
+    device_id = _sanitize_device_id(env_map.get("DEVICE_ID", "") or default_node)
+    device_name = env_map.get("DEVICE_NAME", "").strip() or default_node
 
     return Settings(
         telegram_bot_token=token,
@@ -127,12 +163,16 @@ def load_settings(env_file: Path | None = None, base_dir: Path = PROJECT_ROOT) -
         session_file=session_file,
         state_db_path=state_db_path,
         log_dir=log_dir,
-        poll_interval_active=_parse_float("POLL_INTERVAL_ACTIVE", os.getenv("POLL_INTERVAL_ACTIVE"), default=3.0),
-        poll_interval_idle=_parse_float("POLL_INTERVAL_IDLE", os.getenv("POLL_INTERVAL_IDLE"), default=15.0),
-        stall_timeout_seconds=_parse_int("STALL_TIMEOUT_SECONDS", os.getenv("STALL_TIMEOUT_SECONDS"), default=120, min_val=15),
-        telegram_edit_min_interval=_parse_float("TELEGRAM_EDIT_MIN_INTERVAL", os.getenv("TELEGRAM_EDIT_MIN_INTERVAL"), default=3.0),
-        max_concurrent_downloads=_parse_int("MAX_CONCURRENT_DOWNLOADS", os.getenv("MAX_CONCURRENT_DOWNLOADS"), default=3, min_val=1),
-        log_level=os.getenv("LOG_LEVEL", "INFO").strip().upper(),
+        poll_interval_active=_parse_float("POLL_INTERVAL_ACTIVE", env_map.get("POLL_INTERVAL_ACTIVE"), default=3.0),
+        poll_interval_idle=_parse_float("POLL_INTERVAL_IDLE", env_map.get("POLL_INTERVAL_IDLE"), default=15.0),
+        stall_timeout_seconds=_parse_int("STALL_TIMEOUT_SECONDS", env_map.get("STALL_TIMEOUT_SECONDS"), default=120, min_val=15),
+        telegram_edit_min_interval=_parse_float("TELEGRAM_EDIT_MIN_INTERVAL", env_map.get("TELEGRAM_EDIT_MIN_INTERVAL"), default=3.0),
+        max_concurrent_downloads=_parse_int("MAX_CONCURRENT_DOWNLOADS", env_map.get("MAX_CONCURRENT_DOWNLOADS"), default=3, min_val=1),
+        log_level=env_map.get("LOG_LEVEL", "INFO").strip().upper(),
+        cloudflare_hub_ws_url=cloud_ws_url,
+        device_auth_token=device_auth_token,
+        device_id=device_id,
+        device_name=device_name,
     )
 
 

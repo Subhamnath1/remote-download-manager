@@ -1,0 +1,762 @@
+"""Cross-platform Wi-Fi, network diagnostics, shallow storage sorter, and Termux device tools."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import socket
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+
+from config.settings import Settings
+
+
+@dataclass(frozen=True, slots=True)
+class FileEntry:
+    """Shallow filesystem item inside the sandboxed download directory."""
+
+    rel_path: str
+    name: str
+    size: int
+    mtime: float
+    is_dir: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class DeviceTools:
+    """Modular, safely sandboxed device/network/storage utilities."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self._root = settings.download_dir.resolve()
+
+    def _safe_path(self, rel_path: str) -> Path:
+        """Resolve a relative path strictly inside `download_dir`."""
+        cleaned = rel_path.strip().lstrip("/\\")
+        if not cleaned or cleaned == ".":
+            return self._root
+        target = (self._root / cleaned).resolve()
+        if target != self._root and self._root not in target.parents:
+            raise ValueError(f"Path escapes download directory: {rel_path}")
+        return target
+
+    @staticmethod
+    async def _run_proc(*args: str, timeout: float = 10.0) -> tuple[int, str, str]:
+        """Execute a subprocess safely with timeout and return (rc, stdout, stderr)."""
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *args,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+            return (
+                int(proc.returncode or 0),
+                stdout_b.decode("utf-8", errors="replace").strip(),
+                stderr_b.decode("utf-8", errors="replace").strip(),
+            )
+        except FileNotFoundError:
+            return 127, "", f"Command not found: {args[0]}"
+        except asyncio.TimeoutError:
+            return 124, "", f"Timed out running {args[0]}"
+
+    # ------------------------------------------------------------------
+    # 1. Wi-Fi Management (Termux / Linux nmcli / Windows netsh)
+    # ------------------------------------------------------------------
+    async def get_wifi_info(self) -> dict[str, Any]:
+        """Fetch active Wi-Fi interface details (SSID, signal, speed, local IP)."""
+        system = platform.system().lower()
+        if shutil.which("termux-wifi-connectioninfo"):
+            rc, out, err = await self._run_proc("termux-wifi-connectioninfo", timeout=6.0)
+            if rc == 0 and out:
+                try:
+                    data = json.loads(out)
+                    return {"ok": True, "backend": "termux-api", **data}
+                except json.JSONDecodeError:
+                    pass
+            return {"ok": False, "backend": "termux-api", "error": err or out or "Termux:API unavailable"}
+
+        if system == "windows":
+            rc, out, err = await self._run_proc("netsh", "wlan", "show", "interfaces", timeout=6.0)
+            if rc == 0:
+                info: dict[str, Any] = {"ok": True, "backend": "netsh"}
+                for line in out.splitlines():
+                    if ":" in line:
+                        k, v = line.split(":", 1)
+                        key = k.strip().lower().replace(" ", "_")
+                        if key in {"ssid", "bssid", "state", "signal", "radio_type", "receive_rate_(mbps)", "transmit_rate_(mbps)"}:
+                            info[key] = v.strip()
+                return info
+            return {"ok": False, "backend": "netsh", "error": err or out}
+
+        if shutil.which("nmcli"):
+            rc, out, err = await self._run_proc(
+                "nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL,RATE,FREQ", "dev", "wifi",
+                timeout=6.0,
+            )
+            if rc == 0:
+                for line in out.splitlines():
+                    if line.startswith("yes:"):
+                        _, ssid, sig, rate, freq = (line.split(":") + ["", "", "", "", ""])[:5]
+                        return {
+                            "ok": True,
+                            "backend": "nmcli",
+                            "ssid": ssid,
+                            "signal": sig,
+                            "link_speed_mbps": rate,
+                            "frequency_mhz": freq,
+                        }
+                return {"ok": True, "backend": "nmcli", "ssid": "disconnected"}
+            return {"ok": False, "backend": "nmcli", "error": err or out}
+
+        return {"ok": False, "error": "No supported Wi-Fi backend found (install Termux:API on Android)."}
+
+    async def scan_wifi(self) -> dict[str, Any]:
+        """Scan nearby Wi-Fi networks sorted by signal strength."""
+        system = platform.system().lower()
+        if shutil.which("termux-wifi-scaninfo"):
+            rc, out, err = await self._run_proc("termux-wifi-scaninfo", timeout=12.0)
+            if rc == 0 and out:
+                try:
+                    raw = json.loads(out)
+                    if isinstance(raw, list):
+                        networks = [
+                            {
+                                "ssid": item.get("ssid") or "<hidden>",
+                                "rssi": item.get("rssi", -100),
+                                "freq": item.get("frequency_mhz", 0),
+                                "security": item.get("capabilities", ""),
+                            }
+                            for item in raw
+                        ]
+                        networks.sort(key=lambda x: int(x["rssi"]), reverse=True)
+                        return {"ok": True, "backend": "termux-api", "networks": networks[:15]}
+                except json.JSONDecodeError:
+                    pass
+            return {"ok": False, "error": err or out or "Scan failed (ensure Location is enabled on Android)."}
+
+        if system == "windows":
+            rc, out, err = await self._run_proc("netsh", "wlan", "show", "networks", "mode=bssid", timeout=8.0)
+            if rc == 0:
+                networks = []
+                cur: dict[str, Any] = {}
+                for line in out.splitlines():
+                    line = line.strip()
+                    if line.startswith("SSID ") and ":" in line:
+                        if cur.get("ssid"):
+                            networks.append(cur)
+                        cur = {"ssid": line.split(":", 1)[1].strip() or "<hidden>", "rssi": 0}
+                    elif line.startswith("Signal") and ":" in line:
+                        cur["signal"] = line.split(":", 1)[1].strip()
+                if cur.get("ssid"):
+                    networks.append(cur)
+                return {"ok": True, "backend": "netsh", "networks": networks[:15]}
+            return {"ok": False, "error": err or out}
+
+        if shutil.which("nmcli"):
+            rc, out, err = await self._run_proc(
+                "nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY", "dev", "wifi", "list",
+                timeout=10.0,
+            )
+            if rc == 0:
+                nets = []
+                for line in out.splitlines():
+                    parts = line.split(":", 2)
+                    if parts[0]:
+                        nets.append({"ssid": parts[0], "signal": parts[1] if len(parts) > 1 else "", "security": parts[2] if len(parts) > 2 else ""})
+                return {"ok": True, "backend": "nmcli", "networks": nets[:15]}
+            return {"ok": False, "error": err or out}
+
+        return {"ok": False, "error": "No Wi-Fi scanner backend available."}
+
+    async def connect_wifi(self, ssid: str, password: str | None = None) -> dict[str, Any]:
+        """Attempt to connect the device to a specified Wi-Fi SSID."""
+        ssid_clean = ssid.strip()
+        if not ssid_clean:
+            return {"ok": False, "error": "SSID cannot be empty."}
+
+        system = platform.system().lower()
+        if system == "windows":
+            rc, out, err = await self._run_proc("netsh", "wlan", "connect", f"name={ssid_clean}", timeout=10.0)
+            return {"ok": rc == 0, "message": out or err}
+
+        if shutil.which("nmcli"):
+            args = ["nmcli", "dev", "wifi", "connect", ssid_clean]
+            if password:
+                args.extend(["password", password])
+            rc, out, err = await self._run_proc(*args, timeout=15.0)
+            return {"ok": rc == 0, "message": out or err}
+
+        # Android / Termux: `cmd wifi connect-network` (requires shell/root privileges on Android 11+)
+        if shutil.which("cmd"):
+            sec_args = ["wpa2", password] if password else ["open"]
+            rc, out, err = await self._run_proc("cmd", "wifi", "connect-network", ssid_clean, *sec_args, timeout=12.0)
+            if rc == 0:
+                return {"ok": True, "message": out or f"Connect request sent for {ssid_clean}"}
+            if shutil.which("su"):
+                cmd_str = " ".join(["cmd", "wifi", "connect-network", f"'{ssid_clean}'", *(f"'{a}'" for a in sec_args)])
+                rc2, out2, err2 = await self._run_proc("su", "-c", cmd_str, timeout=12.0)
+                if rc2 == 0:
+                    return {"ok": True, "message": out2 or f"Connected to {ssid_clean} (root)"}
+                return {"ok": False, "error": err2 or out2 or err}
+            return {
+                "ok": False,
+                "error": (
+                    "Android restricts unprivileged Wi-Fi switching without root/ADB permissions "
+                    f"({err or out})."
+                ),
+            }
+
+        return {"ok": False, "error": "No Wi-Fi connect backend supported on this OS."}
+
+    async def set_wifi_enabled(self, enabled: bool) -> dict[str, Any]:
+        """Enable or disable Wi-Fi adapter where OS permits."""
+        if shutil.which("termux-wifi-enable"):
+            rc, out, err = await self._run_proc("termux-wifi-enable", "true" if enabled else "false", timeout=6.0)
+            if rc == 0:
+                return {"ok": True, "enabled": enabled, "message": out or f"Wi-Fi {'enabled' if enabled else 'disabled'}"}
+            return {"ok": False, "error": err or out}
+
+        if shutil.which("nmcli"):
+            rc, out, err = await self._run_proc("nmcli", "radio", "wifi", "on" if enabled else "off", timeout=6.0)
+            return {"ok": rc == 0, "enabled": enabled, "message": out or err}
+
+        if shutil.which("su"):
+            rc, out, err = await self._run_proc("su", "-c", f"svc wifi {'enable' if enabled else 'disable'}", timeout=6.0)
+            return {"ok": rc == 0, "enabled": enabled, "message": out or err}
+
+        return {"ok": False, "error": "Wi-Fi toggle not permitted without Termux:API or root."}
+
+    # ------------------------------------------------------------------
+    # 2. Network Speedtest & Diagnostics
+    # ------------------------------------------------------------------
+    async def run_speedtest(self, download_bytes: int = 8_000_000, upload_bytes: int = 1_500_000) -> dict[str, Any]:
+        """Measure latency, jitter, download Mbps, and upload Mbps via Cloudflare edge."""
+        latencies: list[float] = []
+        colo = "unknown"
+        async with httpx.AsyncClient(timeout=25.0) as client:
+            for _ in range(3):
+                t0 = time.perf_counter()
+                r = await client.get("https://speed.cloudflare.com/__down?bytes=0")
+                latencies.append((time.perf_counter() - t0) * 1000.0)
+                if "cf-ray" in r.headers:
+                    colo = r.headers["cf-ray"].split("-")[-1]
+
+            t_dl_start = time.perf_counter()
+            received = 0
+            async with client.stream("GET", f"https://speed.cloudflare.com/__down?bytes={download_bytes}") as resp:
+                async for chunk in resp.aiter_bytes(65536):
+                    received += len(chunk)
+            dl_elapsed = max(0.05, time.perf_counter() - t_dl_start)
+            dl_mbps = (received * 8.0) / (dl_elapsed * 1_000_000.0)
+
+            payload = b"0" * upload_bytes
+            t_ul_start = time.perf_counter()
+            await client.post("https://speed.cloudflare.com/__up", content=payload)
+            ul_elapsed = max(0.05, time.perf_counter() - t_ul_start)
+            ul_mbps = (upload_bytes * 8.0) / (ul_elapsed * 1_000_000.0)
+
+        avg_ping = sum(latencies) / len(latencies)
+        jitter = max(latencies) - min(latencies)
+        return {
+            "ok": True,
+            "ping_ms": round(avg_ping, 1),
+            "jitter_ms": round(jitter, 1),
+            "download_mbps": round(dl_mbps, 2),
+            "upload_mbps": round(ul_mbps, 2),
+            "bytes_tested": received,
+            "colo": colo,
+        }
+
+    async def ping_host(self, host: str = "1.1.1.1") -> dict[str, Any]:
+        """Measure TCP connect RTT to a host on port 443/80."""
+        target = host.strip()
+        if target.startswith("http"):
+            target = urlparse(target).hostname or "1.1.1.1"
+        times: list[float] = []
+        for port in (443, 80):
+            try:
+                for _ in range(3):
+                    t0 = time.perf_counter()
+                    reader, writer = await asyncio.wait_for(asyncio.open_connection(target, port), timeout=4.0)
+                    times.append((time.perf_counter() - t0) * 1000.0)
+                    writer.close()
+                    await writer.wait_closed()
+                break
+            except OSError:
+                continue
+        if not times:
+            return {"ok": False, "host": target, "error": "Host unreachable on ports 443/80."}
+        return {
+            "ok": True,
+            "host": target,
+            "avg_ms": round(sum(times) / len(times), 1),
+            "min_ms": round(min(times), 1),
+            "max_ms": round(max(times), 1),
+        }
+
+    async def get_ip_info(self) -> dict[str, Any]:
+        """Fetch local LAN/Tailscale IPs, public IP, and SSH daemon status."""
+        local_ips: list[str] = []
+        try:
+            hostname = socket.gethostname()
+            for res in socket.getaddrinfo(hostname, None, socket.AF_INET):
+                ip = str(res[4][0])
+                if not ip.startswith("127.") and ip not in local_ips:
+                    local_ips.append(ip)
+        except OSError:
+            pass
+
+        if shutil.which("ip"):
+            rc, out, _ = await self._run_proc("ip", "-4", "-o", "addr", "show", timeout=3.0)
+            if rc == 0:
+                for match in re.finditer(r"inet\s+(\d+\.\d+\.\d+\.\d+)/", out):
+                    ip = match.group(1)
+                    if not ip.startswith("127.") and ip not in local_ips:
+                        local_ips.append(ip)
+
+        public_ip = "unknown"
+        colo = ""
+        try:
+            async with httpx.AsyncClient(timeout=6.0) as client:
+                r = await client.get("https://1.1.1.1/cdn-cgi/trace")
+                for line in r.text.splitlines():
+                    if line.startswith("ip="):
+                        public_ip = line.split("=", 1)[1].strip()
+                    elif line.startswith("colo="):
+                        colo = line.split("=", 1)[1].strip()
+        except httpx.HTTPError:
+            pass
+
+        sshd_running = False
+        if shutil.which("pgrep"):
+            rc, _, _ = await self._run_proc("pgrep", "-x", "sshd", timeout=2.0)
+            sshd_running = rc == 0
+
+        return {
+            "ok": True,
+            "public_ip": public_ip,
+            "colo": colo,
+            "local_ips": local_ips,
+            "sshd_running": sshd_running,
+        }
+
+    async def dns_lookup(self, domain: str) -> dict[str, Any]:
+        """Resolve IPv4/IPv6 DNS records for a domain."""
+        clean = urlparse(domain).hostname if "://" in domain else domain.strip()
+        if not clean:
+            return {"ok": False, "error": "Invalid domain"}
+        try:
+            infos = await asyncio.get_running_loop().getaddrinfo(clean, None)
+            addrs = sorted({str(item[4][0]) for item in infos})
+            return {"ok": True, "domain": clean, "addresses": addrs[:12]}
+        except OSError as exc:
+            return {"ok": False, "domain": clean, "error": str(exc)}
+
+    async def probe_url(self, url: str) -> dict[str, Any]:
+        """Inspect URL headers (final URL, size, filename, resume support) without downloading."""
+        try:
+            async with httpx.AsyncClient(follow_redirects=True, timeout=12.0) as client:
+                resp = await client.head(url)
+                if resp.status_code >= 400:
+                    async with client.stream("GET", url) as g_resp:
+                        return self._extract_probe(g_resp)
+                return self._extract_probe(resp)
+        except httpx.HTTPError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    @staticmethod
+    def _extract_probe(resp: httpx.Response) -> dict[str, Any]:
+        size_hdr = resp.headers.get("content-length")
+        return {
+            "ok": resp.status_code < 400,
+            "status_code": resp.status_code,
+            "final_url": str(resp.url),
+            "content_type": resp.headers.get("content-type", "unknown"),
+            "content_length": int(size_hdr) if size_hdr and size_hdr.isdigit() else 0,
+            "accept_ranges": resp.headers.get("accept-ranges", "none"),
+            "content_disposition": resp.headers.get("content-disposition", ""),
+        }
+
+    def get_net_stats(self) -> dict[str, Any]:
+        """Read cumulative RX/TX interface counters from /proc/net/dev (Linux/Termux)."""
+        proc_path = Path("/proc/net/dev")
+        if not proc_path.exists():
+            return {"ok": False, "error": "/proc/net/dev not available on this OS."}
+        interfaces: list[dict[str, Any]] = []
+        for line in proc_path.read_text(encoding="utf-8", errors="ignore").splitlines()[2:]:
+            if ":" not in line:
+                continue
+            iface, stats = line.split(":", 1)
+            iface = iface.strip()
+            if iface == "lo":
+                continue
+            cols = stats.split()
+            if len(cols) >= 10:
+                interfaces.append(
+                    {
+                        "iface": iface,
+                        "rx_bytes": int(cols[0]),
+                        "tx_bytes": int(cols[8]),
+                    }
+                )
+        return {"ok": True, "interfaces": interfaces}
+
+    # ------------------------------------------------------------------
+    # 3. Shallow Storage Explorer & Cleanup Sorter
+    # ------------------------------------------------------------------
+    def get_storage_summary(self) -> dict[str, Any]:
+        """Return disk space summary and shallow directory breakdown."""
+        self._root.mkdir(parents=True, exist_ok=True)
+        usage = shutil.disk_usage(self._root)
+        entries = self._scan_shallow(max_depth=2)
+        files_only = [e for e in entries if not e.is_dir]
+        total_dl_bytes = sum(e.size for e in files_only)
+        return {
+            "ok": True,
+            "root": str(self._root),
+            "free_bytes": usage.free,
+            "used_bytes": usage.used,
+            "total_bytes": usage.total,
+            "managed_files": len(files_only),
+            "managed_bytes": total_dl_bytes,
+        }
+
+    def _scan_shallow(self, max_depth: int = 2, subdir: str = "") -> list[FileEntry]:
+        """Scan up to `max_depth` levels deep inside `download_dir`."""
+        base = self._safe_path(subdir)
+        if not base.exists() or not base.is_dir():
+            return []
+
+        results: list[FileEntry] = []
+
+        def _walk(current: Path, depth: int) -> None:
+            try:
+                with os.scandir(current) as it:
+                    for entry in it:
+                        try:
+                            st = entry.stat(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        p = Path(entry.path)
+                        rel = p.relative_to(self._root).as_posix()
+                        is_dir = entry.is_dir(follow_symlinks=False)
+                        results.append(
+                            FileEntry(
+                                rel_path=rel,
+                                name=entry.name,
+                                size=0 if is_dir else int(st.st_size),
+                                mtime=float(st.st_mtime),
+                                is_dir=is_dir,
+                            )
+                        )
+                        if is_dir and depth < max_depth:
+                            _walk(p, depth + 1)
+            except OSError:
+                return
+
+        _walk(base, 1)
+        return results
+
+    def list_files(
+        self,
+        sort_by: str = "size",
+        page: int = 0,
+        page_size: int = 8,
+        subdir: str = "",
+        files_only: bool = False,
+    ) -> dict[str, Any]:
+        """List shallow files/folders sorted by size, date, or name with pagination."""
+        entries = self._scan_shallow(max_depth=2, subdir=subdir)
+        if files_only:
+            entries = [e for e in entries if not e.is_dir]
+
+        if sort_by == "date":
+            entries.sort(key=lambda e: e.mtime, reverse=True)
+        elif sort_by == "name":
+            entries.sort(key=lambda e: (not e.is_dir, e.name.lower()))
+        else:
+            entries.sort(key=lambda e: e.size, reverse=True)
+
+        total = len(entries)
+        total_pages = max(1, (total + page_size - 1) // page_size)
+        safe_page = max(0, min(page, total_pages - 1))
+        start = safe_page * page_size
+        slice_items = [e.to_dict() for e in entries[start : start + page_size]]
+        return {
+            "ok": True,
+            "sort_by": sort_by,
+            "page": safe_page,
+            "total_pages": total_pages,
+            "total_items": total,
+            "items": slice_items,
+        }
+
+    def find_largest_files(self, limit: int = 12) -> dict[str, Any]:
+        """Return the top N largest files (shallow scan <= 2 levels)."""
+        entries = [e for e in self._scan_shallow(max_depth=2) if not e.is_dir]
+        entries.sort(key=lambda e: e.size, reverse=True)
+        return {"ok": True, "items": [e.to_dict() for e in entries[:limit]]}
+
+    def find_old_files(self, days: int = 7, limit: int = 15) -> dict[str, Any]:
+        """Return files older than `days` days for cleanup."""
+        cutoff = time.time() - (max(1, days) * 86400)
+        entries = [e for e in self._scan_shallow(max_depth=2) if not e.is_dir and e.mtime < cutoff]
+        entries.sort(key=lambda e: e.size, reverse=True)
+        return {"ok": True, "days": days, "items": [e.to_dict() for e in entries[:limit]]}
+
+    def find_orphans(self, active_file_paths: set[str]) -> dict[str, Any]:
+        """Find stale `.aria2` control files or orphan partial files not in active/paused queue."""
+        resolved_active = {str(Path(p).resolve()) for p in active_file_paths if p}
+        orphans: list[dict[str, Any]] = []
+        for entry in self._scan_shallow(max_depth=2):
+            if entry.is_dir:
+                continue
+            full = self._safe_path(entry.rel_path)
+            if entry.name.endswith(".aria2"):
+                payload = Path(str(full)[:-6])
+                if str(payload.resolve()) not in resolved_active:
+                    orphans.append(entry.to_dict())
+            elif (Path(f"{full}.aria2")).exists() and str(full.resolve()) not in resolved_active:
+                orphans.append(entry.to_dict())
+        return {"ok": True, "items": orphans[:20]}
+
+    def search_files(self, query: str, limit: int = 15) -> dict[str, Any]:
+        """Case-insensitive shallow filename search."""
+        needle = query.strip().lower()
+        if not needle:
+            return {"ok": False, "error": "Search query cannot be empty."}
+        matches = [
+            e.to_dict()
+            for e in self._scan_shallow(max_depth=2)
+            if needle in e.name.lower()
+        ]
+        return {"ok": True, "query": query, "items": matches[:limit]}
+
+    def delete_file(self, rel_path: str) -> dict[str, Any]:
+        """Safely delete a file or empty directory inside `download_dir`."""
+        target = self._safe_path(rel_path)
+        if target == self._root:
+            raise ValueError("Refusing to delete root download directory.")
+        if not target.exists():
+            return {"ok": False, "error": f"Not found: {rel_path}"}
+        size = 0
+        if target.is_dir():
+            shutil.rmtree(target)
+        else:
+            size = target.stat().st_size
+            target.unlink()
+            ctrl = Path(f"{target}.aria2")
+            if ctrl.exists() and ctrl.is_file():
+                ctrl.unlink()
+        return {"ok": True, "deleted": rel_path, "freed_bytes": size}
+
+    def rename_file(self, rel_path: str, new_name: str) -> dict[str, Any]:
+        """Rename a file inside `download_dir` safely."""
+        src = self._safe_path(rel_path)
+        if not src.exists():
+            return {"ok": False, "error": f"Not found: {rel_path}"}
+        clean_name = Path(new_name.strip()).name
+        if not clean_name or clean_name in {".", ".."}:
+            return {"ok": False, "error": "Invalid target filename."}
+        dest = (src.parent / clean_name).resolve()
+        if self._root not in dest.parents:
+            raise ValueError("Target escapes download directory.")
+        src.rename(dest)
+        return {"ok": True, "old": rel_path, "new": dest.relative_to(self._root).as_posix()}
+
+    def mkdir_rel(self, rel_path: str) -> dict[str, Any]:
+        """Create a subdirectory inside `download_dir`."""
+        target = self._safe_path(rel_path)
+        target.mkdir(parents=True, exist_ok=True)
+        return {"ok": True, "created": target.relative_to(self._root).as_posix()}
+
+    def move_file(self, src_rel: str, dest_dir_rel: str) -> dict[str, Any]:
+        """Move a file into a subdirectory inside `download_dir`."""
+        src = self._safe_path(src_rel)
+        dest_dir = self._safe_path(dest_dir_rel)
+        if not src.exists():
+            return {"ok": False, "error": f"Source not found: {src_rel}"}
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / src.name
+        shutil.move(str(src), str(dest))
+        return {"ok": True, "moved_to": dest.relative_to(self._root).as_posix()}
+
+    def compute_hashes(self, rel_path: str) -> dict[str, Any]:
+        """Compute MD5 and SHA-256 digests of a file inside `download_dir`."""
+        target = self._safe_path(rel_path)
+        if not target.exists() or not target.is_file():
+            return {"ok": False, "error": f"File not found: {rel_path}"}
+        md5 = hashlib.md5()
+        sha256 = hashlib.sha256()
+        with target.open("rb") as fh:
+            while chunk := fh.read(1024 * 1024):
+                md5.update(chunk)
+                sha256.update(chunk)
+        return {
+            "ok": True,
+            "file": rel_path,
+            "size": target.stat().st_size,
+            "md5": md5.hexdigest(),
+            "sha256": sha256.hexdigest(),
+        }
+
+    # ------------------------------------------------------------------
+    # 4. Device Health, Battery, Power, Clipboard & Logs
+    # ------------------------------------------------------------------
+    def get_sysinfo(self) -> dict[str, Any]:
+        """Gather CPU load, RAM stats, uptime, and runtime metadata."""
+        mem_total = 0
+        mem_avail = 0
+        meminfo = Path("/proc/meminfo")
+        if meminfo.exists():
+            for line in meminfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if line.startswith("MemTotal:"):
+                    mem_total = int(line.split()[1]) * 1024
+                elif line.startswith("MemAvailable:"):
+                    mem_avail = int(line.split()[1]) * 1024
+
+        uptime_sec = 0
+        uptime_file = Path("/proc/uptime")
+        if uptime_file.exists():
+            uptime_sec = int(float(uptime_file.read_text(encoding="utf-8").split()[0]))
+
+        load_avg = os.getloadavg() if hasattr(os, "getloadavg") else (0.0, 0.0, 0.0)
+        return {
+            "ok": True,
+            "os": f"{platform.system()} {platform.release()}",
+            "machine": platform.machine(),
+            "python": platform.python_version(),
+            "mem_total": mem_total,
+            "mem_available": mem_avail,
+            "uptime_seconds": uptime_sec,
+            "load_avg": [round(x, 2) for x in load_avg],
+        }
+
+    async def get_battery_status(self) -> dict[str, Any]:
+        """Read Android battery level, temperature, and charging state."""
+        if shutil.which("termux-battery-status"):
+            rc, out, err = await self._run_proc("termux-battery-status", timeout=5.0)
+            if rc == 0 and out:
+                try:
+                    data = json.loads(out)
+                    return {"ok": True, "backend": "termux-api", **data}
+                except json.JSONDecodeError:
+                    pass
+            return {"ok": False, "error": err or out}
+
+        cap_file = Path("/sys/class/power_supply/battery/capacity")
+        if cap_file.exists():
+            pct = int(cap_file.read_text(encoding="utf-8").strip())
+            status_file = Path("/sys/class/power_supply/battery/status")
+            status = status_file.read_text(encoding="utf-8").strip() if status_file.exists() else "Unknown"
+            return {"ok": True, "backend": "sysfs", "percentage": pct, "status": status}
+
+        return {"ok": False, "error": "Battery telemetry unavailable on this host."}
+
+    async def get_clipboard(self) -> dict[str, Any]:
+        """Read remote device clipboard via Termux:API."""
+        if shutil.which("termux-clipboard-get"):
+            rc, out, err = await self._run_proc("termux-clipboard-get", timeout=5.0)
+            return {"ok": rc == 0, "text": out[:3500], "error": err}
+        return {"ok": False, "error": "termux-clipboard-get not available."}
+
+    async def set_clipboard(self, text: str) -> dict[str, Any]:
+        """Write text to remote device clipboard via Termux:API."""
+        if shutil.which("termux-clipboard-set"):
+            proc = await asyncio.create_subprocess_exec(
+                "termux-clipboard-set",
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, err_b = await asyncio.wait_for(proc.communicate(input=text.encode("utf-8")), timeout=5.0)
+            return {"ok": proc.returncode == 0, "error": err_b.decode("utf-8", errors="replace")}
+        return {"ok": False, "error": "termux-clipboard-set not available."}
+
+    async def set_wakelock(self, enabled: bool) -> dict[str, Any]:
+        """Acquire or release Termux wake-lock."""
+        cmd = "termux-wake-lock" if enabled else "termux-wake-unlock"
+        if not shutil.which(cmd):
+            return {"ok": False, "error": f"{cmd} not found."}
+        rc, out, err = await self._run_proc(cmd, timeout=5.0)
+        return {"ok": rc == 0, "enabled": enabled, "message": out or err or cmd}
+
+    async def locate_device(self) -> dict[str, Any]:
+        """Vibrate and show a toast notification to help locate the secondary phone."""
+        actions: list[str] = []
+        if shutil.which("termux-vibrate"):
+            await self._run_proc("termux-vibrate", "-d", "1000", timeout=4.0)
+            actions.append("vibrated")
+        if shutil.which("termux-toast"):
+            await self._run_proc("termux-toast", "Remote Download Manager Ping!", timeout=4.0)
+            actions.append("toast")
+        if shutil.which("termux-torch"):
+            await self._run_proc("termux-torch", "on", timeout=3.0)
+            await asyncio.sleep(0.7)
+            await self._run_proc("termux-torch", "off", timeout=3.0)
+            actions.append("torch-flash")
+        if not actions:
+            return {"ok": False, "error": "No Termux:API alert utilities found."}
+        return {"ok": True, "actions": actions}
+
+    async def get_processes(self) -> dict[str, Any]:
+        """List active download-manager related processes (aria2c, main.py, sshd)."""
+        if shutil.which("pgrep"):
+            rc, out, _ = await self._run_proc("pgrep", "-af", "aria2c|main.py|sshd", timeout=4.0)
+            lines = out.splitlines() if rc == 0 and out else []
+            return {"ok": True, "processes": lines[:20]}
+        return {"ok": False, "error": "pgrep unavailable on this OS."}
+
+    def tail_log(self, kind: str = "bot", lines: int = 30) -> dict[str, Any]:
+        """Read the last N lines of a log file with secrets automatically redacted."""
+        mapping = {
+            "bot": self._settings.log_dir / "bot.log",
+            "aria2": self._settings.log_dir / "aria2.log",
+            "supervisor": self._settings.log_dir / "supervisor.log",
+        }
+        path = mapping.get(kind.lower())
+        if not path or not path.exists():
+            return {"ok": False, "error": f"Log file not found for '{kind}'."}
+        raw_lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()[-max(5, min(100, lines)) :]
+        joined = "\n".join(raw_lines)
+        for secret in (
+            self._settings.telegram_bot_token,
+            self._settings.aria2_rpc_secret,
+            self._settings.device_auth_token or "",
+        ):
+            if secret and len(secret) > 4:
+                joined = joined.replace(secret, "[REDACTED]")
+        return {"ok": True, "kind": kind, "content": joined[-3500:]}
+
+    async def control_ssh(self, action: str) -> dict[str, Any]:
+        """Start, stop, or inspect Termux `sshd`."""
+        act = action.lower().strip()
+        if act == "status":
+            if shutil.which("pgrep"):
+                rc, out, _ = await self._run_proc("pgrep", "-af", "sshd", timeout=3.0)
+                return {"ok": True, "running": rc == 0, "details": out}
+            return {"ok": False, "error": "pgrep unavailable."}
+        if act == "start":
+            if not shutil.which("sshd"):
+                return {"ok": False, "error": "openssh (`sshd`) is not installed."}
+            rc, out, err = await self._run_proc("sshd", timeout=5.0)
+            return {"ok": rc == 0, "message": out or err or "sshd started (port 8022)"}
+        if act == "stop":
+            if shutil.which("pkill"):
+                await self._run_proc("pkill", "-x", "sshd", timeout=4.0)
+                return {"ok": True, "message": "sshd stopped."}
+            return {"ok": False, "error": "pkill unavailable."}
+        return {"ok": False, "error": f"Unknown ssh action: {action}"}

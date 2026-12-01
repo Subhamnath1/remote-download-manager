@@ -1,0 +1,1659 @@
+/** DeviceHub Durable Object: manages multi-device WebSockets, SQLite state, and 55+ Telegram features. */
+
+import { DurableObject } from "cloudflare:workers";
+
+import { BOT_COMMANDS, renderControlCenter } from "./commands_catalog.js";
+import {
+  formatSpeedtest,
+  formatStorageBrowser,
+  formatSysInfo,
+  formatWifiInfo,
+  formatWifiScan,
+  type FileItemDTO,
+} from "./feature_handlers.js";
+import {
+  buildCancelConfirmKeyboard,
+  escapeHtml,
+  formatBytes,
+  renderDevicePicker,
+  renderDevicesList,
+  renderTaskCard,
+  type InlineButton,
+} from "./renderer.js";
+import { extractUrls, isValidDeviceId, parseCallbackData } from "./router_utils.js";
+import {
+  TelegramClient,
+  type TelegramCallbackQuery,
+  type TelegramMessage,
+  type TelegramUpdate,
+} from "./telegram.js";
+import type {
+  AgentInboundMessage,
+  DeviceMetricsDTO,
+  DownloadTaskDTO,
+  Env,
+  HubOutboundCommand,
+  StoredDevice,
+  StoredTaskCard,
+} from "./types.js";
+
+interface PendingRpc {
+  resolve: (msg: Extract<AgentInboundMessage, { type: "rpc_result" }>) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+export class DeviceHub extends DurableObject<Env> {
+  private readonly pendingRpcs = new Map<string, PendingRpc>();
+  private readonly telegram: TelegramClient;
+  private schemaReady = false;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.telegram = new TelegramClient(env.TELEGRAM_BOT_TOKEN);
+  }
+
+  private ensureSchema(): void {
+    if (this.schemaReady) return;
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS devices (
+        device_id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        last_seen INTEGER NOT NULL,
+        online INTEGER NOT NULL DEFAULT 0,
+        aria2_version TEXT NOT NULL DEFAULT '',
+        free_bytes INTEGER NOT NULL DEFAULT 0,
+        total_bytes INTEGER NOT NULL DEFAULT 0,
+        download_speed INTEGER NOT NULL DEFAULT 0,
+        num_active INTEGER NOT NULL DEFAULT 0,
+        num_waiting INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS tasks (
+        task_key TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL,
+        gid TEXT NOT NULL,
+        chat_id INTEGER NOT NULL,
+        message_id INTEGER NOT NULL,
+        filename TEXT NOT NULL,
+        status TEXT NOT NULL,
+        total_length INTEGER NOT NULL DEFAULT 0,
+        completed_length INTEGER NOT NULL DEFAULT 0,
+        download_speed INTEGER NOT NULL DEFAULT 0,
+        connections INTEGER NOT NULL DEFAULT 0,
+        dir_path TEXT NOT NULL DEFAULT '',
+        file_path TEXT NOT NULL DEFAULT '',
+        error_message TEXT,
+        last_rendered_hash TEXT NOT NULL DEFAULT '',
+        last_edit_ts INTEGER NOT NULL DEFAULT 0,
+        terminal_notified INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS preferences (
+        user_id INTEGER PRIMARY KEY,
+        default_device_id TEXT,
+        pending_action TEXT,
+        pending_target TEXT
+      );
+      CREATE TABLE IF NOT EXISTS pending_links (
+        id TEXT PRIMARY KEY,
+        urls_json TEXT NOT NULL,
+        chat_id INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS file_refs (
+        token TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL,
+        rel_path TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS wifi_cache (
+        cache_key TEXT PRIMARY KEY,
+        ssid TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS audit_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts INTEGER NOT NULL,
+        action TEXT NOT NULL,
+        detail TEXT NOT NULL
+      );
+    `);
+    this.schemaReady = true;
+  }
+
+  private logAudit(action: string, detail: string): void {
+    this.ctx.storage.sql.exec(
+      "INSERT INTO audit_log (ts, action, detail) VALUES (?, ?, ?)",
+      Date.now(),
+      action,
+      detail.slice(0, 200),
+    );
+  }
+
+  private registerFileToken(deviceId: string, relPath: string): string {
+    const token = crypto.randomUUID().replaceAll("-", "").slice(0, 10);
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO file_refs (token, device_id, rel_path, created_at) VALUES (?, ?, ?, ?)",
+      token,
+      deviceId,
+      relPath,
+      Date.now(),
+    );
+    return token;
+  }
+
+  private resolveFileToken(token: string): { device_id: string; rel_path: string } | null {
+    const row = this.ctx.storage.sql
+      .exec("SELECT device_id, rel_path FROM file_refs WHERE token = ?", token)
+      .toArray()[0];
+    if (!row) return null;
+    return { device_id: String(row.device_id), rel_path: String(row.rel_path) };
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    this.ensureSchema();
+    const url = new URL(request.url);
+
+    if (url.pathname === "/ws/device") {
+      return this.handleDeviceUpgrade(request, url);
+    }
+    if (url.pathname === "/internal/telegram" && request.method === "POST") {
+      const update = (await request.json()) as TelegramUpdate;
+      await this.handleTelegramUpdate(update);
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === "/internal/health") {
+      const devices = this.listDevices();
+      return Response.json({
+        ok: true,
+        connected_devices: devices.filter((d) => d.online === 1).length,
+        total_devices: devices.length,
+        devices,
+      });
+    }
+    return new Response("Not Found", { status: 404 });
+  }
+
+  private handleDeviceUpgrade(request: Request, url: URL): Response {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return new Response("Expected WebSocket upgrade", { status: 426 });
+    }
+    const deviceId = (url.searchParams.get("device_id") ?? "").trim();
+    if (!isValidDeviceId(deviceId)) {
+      return new Response("Invalid device_id (must match ^[a-zA-Z0-9_-]{1,20}$)", { status: 400 });
+    }
+
+    for (const oldSocket of this.ctx.getWebSockets(deviceId)) {
+      try {
+        oldSocket.close(1000, "Replaced by new device connection");
+      } catch {
+        // Ignore
+      }
+    }
+
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server, [deviceId]);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    this.ensureSchema();
+    const raw = typeof message === "string" ? message : new TextDecoder().decode(message);
+    let parsed: AgentInboundMessage;
+    try {
+      parsed = JSON.parse(raw) as AgentInboundMessage;
+    } catch {
+      return;
+    }
+
+    if (parsed.type === "hello" || parsed.type === "heartbeat") {
+      this.upsertDevice(parsed.device, true);
+      await this.reconcileDeviceTasks(parsed.device.device_id, parsed.tasks);
+      if (parsed.type === "heartbeat") {
+        ws.send(JSON.stringify({ type: "ack", ts: Date.now() } satisfies HubOutboundCommand));
+      }
+      return;
+    }
+
+    if (parsed.type === "task_event") {
+      await this.handleTaskEvent(parsed);
+      return;
+    }
+
+    if (parsed.type === "device_alert") {
+      const chatId = Number(this.env.AUTHORIZED_USER_ID);
+      await this.telegram.sendMessage(
+        chatId,
+        `📱 <code>${escapeHtml(parsed.device_id)}</code>: ${escapeHtml(parsed.message)}`,
+      );
+      if (parsed.task) {
+        await this.spawnTaskCard(chatId, parsed.device_id, parsed.task);
+      }
+      return;
+    }
+
+    if (parsed.type === "rpc_result") {
+      const pending = this.pendingRpcs.get(parsed.request_id);
+      if (pending) {
+        clearTimeout(pending.timer);
+        this.pendingRpcs.delete(parsed.request_id);
+        pending.resolve(parsed);
+      }
+    }
+  }
+
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    this.ensureSchema();
+    for (const deviceId of this.ctx.getTags(ws)) {
+      if (this.ctx.getWebSockets(deviceId).length <= 1) {
+        this.ctx.storage.sql.exec("UPDATE devices SET online = 0 WHERE device_id = ?", deviceId);
+      }
+    }
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    await this.webSocketClose(ws);
+  }
+
+  private upsertDevice(dev: DeviceMetricsDTO, online: boolean): void {
+    this.ctx.storage.sql.exec(
+      `INSERT INTO devices (
+         device_id, name, platform, last_seen, online, aria2_version,
+         free_bytes, total_bytes, download_speed, num_active, num_waiting
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(device_id) DO UPDATE SET
+         name = excluded.name,
+         platform = excluded.platform,
+         last_seen = excluded.last_seen,
+         online = excluded.online,
+         aria2_version = excluded.aria2_version,
+         free_bytes = excluded.free_bytes,
+         total_bytes = excluded.total_bytes,
+         download_speed = excluded.download_speed,
+         num_active = excluded.num_active,
+         num_waiting = excluded.num_waiting`,
+      dev.device_id,
+      dev.name,
+      dev.platform,
+      Date.now(),
+      online ? 1 : 0,
+      dev.aria2_version,
+      dev.free_bytes,
+      dev.total_bytes,
+      dev.download_speed,
+      dev.num_active,
+      dev.num_waiting,
+    );
+  }
+
+  private listDevices(): StoredDevice[] {
+    const socketsOpen = new Set<string>();
+    for (const row of this.ctx.storage.sql.exec("SELECT device_id FROM devices")) {
+      const id = String(row.device_id);
+      if (this.ctx.getWebSockets(id).length > 0) socketsOpen.add(id);
+    }
+    const rows = this.ctx.storage.sql
+      .exec("SELECT * FROM devices ORDER BY online DESC, last_seen DESC")
+      .toArray();
+    return rows.map((r) => {
+      const id = String(r.device_id);
+      return {
+        device_id: id,
+        name: String(r.name),
+        platform: String(r.platform),
+        last_seen: Number(r.last_seen),
+        online: socketsOpen.has(id) ? 1 : 0,
+        aria2_version: String(r.aria2_version),
+        free_bytes: Number(r.free_bytes),
+        total_bytes: Number(r.total_bytes),
+        download_speed: Number(r.download_speed),
+        num_active: Number(r.num_active),
+        num_waiting: Number(r.num_waiting),
+      };
+    });
+  }
+
+  private resolveTargetDevice(userId: number, explicitId?: string): StoredDevice | null {
+    const online = this.listDevices().filter((d) => d.online === 1);
+    if (online.length === 0) return null;
+    if (explicitId) {
+      return online.find((d) => d.device_id === explicitId) ?? null;
+    }
+    const defId = this.getPreferredDeviceId(userId);
+    if (defId) {
+      const match = online.find((d) => d.device_id === defId);
+      if (match) return match;
+    }
+    return online[0];
+  }
+
+  private getPreferredDeviceId(userId: number): string | null {
+    const row = this.ctx.storage.sql
+      .exec("SELECT default_device_id FROM preferences WHERE user_id = ?", userId)
+      .toArray()[0];
+    return row && row.default_device_id ? String(row.default_device_id) : null;
+  }
+
+  private setPreferredDeviceId(userId: number, deviceId: string | null): void {
+    this.ctx.storage.sql.exec(
+      `INSERT INTO preferences (user_id, default_device_id) VALUES (?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET default_device_id = excluded.default_device_id`,
+      userId,
+      deviceId,
+    );
+  }
+
+  private setPendingAction(userId: number, action: string | null, target: string | null): void {
+    this.ctx.storage.sql.exec(
+      `INSERT INTO preferences (user_id, pending_action, pending_target) VALUES (?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         pending_action = excluded.pending_action,
+         pending_target = excluded.pending_target`,
+      userId,
+      action,
+      target,
+    );
+  }
+
+  private getPendingAction(userId: number): { action: string; target: string } | null {
+    const row = this.ctx.storage.sql
+      .exec("SELECT pending_action, pending_target FROM preferences WHERE user_id = ?", userId)
+      .toArray()[0];
+    if (!row || !row.pending_action || !row.pending_target) return null;
+    return { action: String(row.pending_action), target: String(row.pending_target) };
+  }
+
+  private async sendRpc(
+    deviceId: string,
+    action: Extract<HubOutboundCommand, { type: "rpc" }>["action"],
+    payload?: Extract<HubOutboundCommand, { type: "rpc" }>["payload"],
+    timeoutMs = 25000,
+  ): Promise<Extract<AgentInboundMessage, { type: "rpc_result" }>> {
+    const sockets = this.ctx.getWebSockets(deviceId);
+    if (sockets.length === 0) {
+      throw new Error(`Device '${deviceId}' is offline.`);
+    }
+
+    const requestId = crypto.randomUUID().slice(0, 12);
+    const cmd: HubOutboundCommand = { type: "rpc", request_id: requestId, action, payload };
+
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pendingRpcs.delete(requestId);
+        reject(new Error(`Timed out waiting for device '${deviceId}'.`));
+      }, timeoutMs);
+
+      this.pendingRpcs.set(requestId, { resolve, reject, timer });
+      try {
+        sockets[0].send(JSON.stringify(cmd));
+      } catch (err) {
+        clearTimeout(timer);
+        this.pendingRpcs.delete(requestId);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  }
+
+  private async runTool(
+    deviceId: string,
+    tool: string,
+    args: Record<string, unknown> = {},
+    timeoutMs = 30000,
+  ): Promise<Record<string, unknown>> {
+    const res = await this.sendRpc(deviceId, "exec_tool", { tool, args }, timeoutMs);
+    if (!res.ok) {
+      return { ok: false, error: res.error || "Tool execution failed" };
+    }
+    return res.data ?? { ok: true };
+  }
+
+  private async reconcileDeviceTasks(deviceId: string, tasks: DownloadTaskDTO[]): Promise<void> {
+    const minInterval = Number(this.env.TELEGRAM_EDIT_MIN_INTERVAL_MS ?? "3000");
+    const now = Date.now();
+    const byGid = new Map(tasks.map((t) => [t.gid, t]));
+
+    const openCards = this.ctx.storage.sql
+      .exec("SELECT * FROM tasks WHERE device_id = ? AND terminal_notified = 0", deviceId)
+      .toArray() as unknown as StoredTaskCard[];
+
+    for (const card of openCards) {
+      const task = byGid.get(card.gid);
+      if (!task) continue;
+
+      const isTerminal = task.status === "complete" || task.status === "error" || task.status === "removed";
+      const statusChanged = task.status !== card.status;
+      const due = now - card.last_edit_ts >= minInterval;
+      if (!statusChanged && !due && !isTerminal) continue;
+
+      const rendered = renderTaskCard(deviceId, task);
+      let nextHash = card.last_rendered_hash;
+      let nextEditTs = card.last_edit_ts;
+
+      if (rendered.hash !== card.last_rendered_hash) {
+        const res = await this.telegram.editMessageText(
+          card.chat_id,
+          card.message_id,
+          rendered.text,
+          rendered.keyboard,
+        );
+        if (res.ok) {
+          nextHash = rendered.hash;
+          nextEditTs = now;
+        }
+      }
+
+      this.ctx.storage.sql.exec(
+        `UPDATE tasks SET filename = ?, status = ?, total_length = ?, completed_length = ?,
+           download_speed = ?, connections = ?, dir_path = ?, file_path = ?, error_message = ?,
+           last_rendered_hash = ?, last_edit_ts = ?, updated_at = ?
+         WHERE task_key = ?`,
+        task.filename,
+        task.status,
+        task.total_length,
+        task.completed_length,
+        task.download_speed,
+        task.connections,
+        task.dir_path,
+        task.file_path,
+        task.error_message ?? null,
+        nextHash,
+        nextEditTs,
+        now,
+        card.task_key,
+      );
+    }
+  }
+
+  private async handleTaskEvent(evt: Extract<AgentInboundMessage, { type: "task_event" }>): Promise<void> {
+    const taskKey = `${evt.device_id}:${evt.task.gid}`;
+    const card = this.ctx.storage.sql
+      .exec("SELECT * FROM tasks WHERE task_key = ?", taskKey)
+      .toArray()[0] as unknown as StoredTaskCard | undefined;
+
+    const chatId = card ? card.chat_id : Number(this.env.AUTHORIZED_USER_ID);
+    if (card) {
+      const rendered = renderTaskCard(evt.device_id, evt.task);
+      await this.telegram.editMessageText(
+        card.chat_id,
+        card.message_id,
+        rendered.text,
+        rendered.keyboard,
+      );
+      if (evt.event === "completed" || evt.event === "failed") {
+        this.ctx.storage.sql.exec(
+          "UPDATE tasks SET status = ?, terminal_notified = 1, last_rendered_hash = ? WHERE task_key = ?",
+          evt.task.status,
+          rendered.hash,
+          taskKey,
+        );
+      }
+    }
+
+    if (evt.event === "completed") {
+      await this.telegram.sendMessage(
+        chatId,
+        `✅ <b>Download Completed</b> on 📱 <code>${escapeHtml(evt.device_id)}</code>\n` +
+          `📄 <code>${escapeHtml(evt.task.filename)}</code>\n` +
+          `📦 <b>Size:</b> ${formatBytes(evt.task.total_length)}\n` +
+          `📁 <code>${escapeHtml(evt.task.file_path || evt.task.dir_path)}</code>`,
+      );
+    } else if (evt.event === "failed") {
+      await this.telegram.sendMessage(
+        chatId,
+        `❌ <b>Download Failed</b> on 📱 <code>${escapeHtml(evt.device_id)}</code>\n` +
+          `📄 <code>${escapeHtml(evt.task.filename)}</code>\n` +
+          `⚠️ <code>${escapeHtml(evt.task.error_message || "Unknown error")}</code>`,
+      );
+    } else if (evt.event === "stalled") {
+      await this.telegram.sendMessage(
+        chatId,
+        `⚠️ <b>Download Stalled (${evt.stalled_seconds ?? 120}s)</b> on 📱 <code>${escapeHtml(evt.device_id)}</code>\n` +
+          `📄 <code>${escapeHtml(evt.task.filename)}</code>\n` +
+          `💡 Tap <b>Update Link</b> on the card if the link expired.`,
+      );
+    }
+  }
+
+  private async handleTelegramUpdate(update: TelegramUpdate): Promise<void> {
+    const authorizedId = Number(this.env.AUTHORIZED_USER_ID);
+    if (update.callback_query) {
+      if (update.callback_query.from.id !== authorizedId) {
+        await this.telegram.answerCallbackQuery(update.callback_query.id, "Unauthorized.", true);
+        return;
+      }
+      await this.handleCallback(update.callback_query);
+      return;
+    }
+    const msg = update.message;
+    if (!msg || !msg.from || msg.from.id !== authorizedId) return;
+    await this.handleMessage(msg, authorizedId);
+  }
+
+  private async handleMessage(msg: TelegramMessage, userId: number): Promise<void> {
+    const text = (msg.text ?? "").trim();
+
+    if (text.startsWith("/")) {
+      const parts = text.split(/\s+/);
+      const cmd = parts[0].split("@")[0].toLowerCase();
+      const rest = text.slice(parts[0].length).trim();
+      this.logAudit(cmd, rest);
+      await this.handleCommand(cmd, rest, msg, userId);
+      return;
+    }
+
+    let urls: string[] = [];
+    if (text) {
+      urls = extractUrls(text);
+    } else if (msg.document?.file_name?.toLowerCase().endsWith(".txt")) {
+      const content = await this.telegram.downloadTextFile(msg.document.file_id);
+      if (content) urls = extractUrls(content);
+    }
+
+    const pending = this.getPendingAction(userId);
+    if (pending?.action === "update_link") {
+      await this.handlePendingLinkUpdate(msg, userId, pending.target, urls);
+      return;
+    }
+    if (pending?.action === "wifi_password") {
+      await this.handlePendingWifiPassword(msg, userId, pending.target, text);
+      return;
+    }
+
+    if (urls.length === 0) {
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        "🔗 Send a download URL (or `.txt` link list), or open /menu.",
+      );
+      return;
+    }
+
+    await this.dispatchUrls(msg.chat.id, userId, urls);
+  }
+
+  private async handleCommand(
+    cmd: string,
+    argText: string,
+    msg: TelegramMessage,
+    userId: number,
+  ): Promise<void> {
+    const devices = this.listDevices();
+    const online = devices.filter((d) => d.online === 1);
+    const defaultId = this.getPreferredDeviceId(userId);
+    const targetDev = this.resolveTargetDevice(userId);
+
+    if (cmd === "/start" || cmd === "/menu") {
+      const view = renderControlCenter("main", targetDev?.device_id ?? null, online.length);
+      await this.telegram.sendMessage(msg.chat.id, view.text, view.keyboard);
+      return;
+    }
+
+    if (cmd === "/help") {
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        "🌐 <b>Cloudflare Multi-Device Download &amp; Device Hub</b>\n\n" +
+          "<b>Downloads:</b> /menu, /devices, /status, /list, /add <code>url | name</code>, /pauseall, /resumeall, /clean, /history, /limit <code>gid 2M</code>, /speedlimit <code>5M</code>, /maxdl <code>3</code>, /top <code>gid</code>, /mirror <code>gid url</code>, /info <code>gid</code>, /savesession\n\n" +
+          "<b>Wi-Fi &amp; Network:</b> /wifi, /wifiscan, /wificonnect <code>ssid [pw]</code>, /wifion, /wifioff, /speedtest, /ping <code>[host]</code>, /ip, /dns <code>domain</code>, /probe <code>url</code>, /netstats\n\n" +
+          "<b>Storage Sorter:</b> /storage, /files <code>[size|date|name]</code>, /largest, /oldfiles <code>[days]</code>, /orphans, /find <code>query</code>, /del <code>file</code>, /rename <code>old | new</code>, /mkdir <code>dir</code>, /move <code>file | dir</code>, /hash <code>file</code>\n\n" +
+          "<b>Device &amp; Power:</b> /sysinfo, /battery, /clipget, /clipset <code>text</code>, /wakelock <code>on|off</code>, /locate, /procs, /logs <code>[bot|aria2|supervisor]</code>, /ssh <code>start|stop|status</code>\n\n" +
+          "<b>Scheduler &amp; Admin:</b> /schedule <code>23:30 url</code>, /schedules, /unschedule <code>id</code>, /audit, /setcommands, /cancel_prompt",
+      );
+      return;
+    }
+
+    if (cmd === "/setcommands") {
+      await this.telegram.setMyCommands(BOT_COMMANDS);
+      await this.telegram.sendMessage(msg.chat.id, `✅ Registered ${BOT_COMMANDS.length} commands in the Telegram Menu button.`);
+      return;
+    }
+
+    if (cmd === "/devices") {
+      const rendered = renderDevicesList(devices, defaultId);
+      await this.telegram.sendMessage(msg.chat.id, rendered.text, rendered.keyboard);
+      return;
+    }
+
+    if (cmd === "/audit") {
+      const rows = this.ctx.storage.sql
+        .exec("SELECT ts, action, detail FROM audit_log ORDER BY id DESC LIMIT 15")
+        .toArray();
+      if (rows.length === 0) {
+        await this.telegram.sendMessage(msg.chat.id, "🛡 Audit log is empty.");
+        return;
+      }
+      const lines = ["🛡 <b>Recent Commands</b>"];
+      for (const r of rows) {
+        const t = new Date(Number(r.ts)).toISOString().slice(11, 19);
+        lines.push(`• <code>${t}</code> <b>${escapeHtml(String(r.action))}</b> ${escapeHtml(String(r.detail))}`);
+      }
+      await this.telegram.sendMessage(msg.chat.id, lines.join("\n"));
+      return;
+    }
+
+    if (cmd === "/cancel_prompt") {
+      this.setPendingAction(userId, null, null);
+      await this.telegram.sendMessage(msg.chat.id, "❎ Cleared pending prompt.");
+      return;
+    }
+
+    if (!targetDev) {
+      await this.telegram.sendMessage(msg.chat.id, "🔴 <b>No devices online.</b> Start the agent on your phone/PC first.");
+      return;
+    }
+    const devId = targetDev.device_id;
+
+    // --- Download commands ---
+    if (cmd === "/status") {
+      const lines = ["🖥 <b>Multi-Device Engine Status</b>"];
+      for (const dev of online) {
+        lines.push(
+          `\n📱 <b>${escapeHtml(dev.name)}</b> (<code>${escapeHtml(dev.device_id)}</code>)` +
+            `\n• aria2c: <code>v${escapeHtml(dev.aria2_version)}</code>` +
+            `\n• Speed: ${formatBytes(dev.download_speed)}/s | Active: ${dev.num_active}, Waiting: ${dev.num_waiting}` +
+            `\n• Storage Free: ${formatBytes(dev.free_bytes)} / ${formatBytes(dev.total_bytes)}`,
+        );
+      }
+      await this.telegram.sendMessage(msg.chat.id, lines.join("\n"));
+      return;
+    }
+
+    if (cmd === "/list") {
+      let spawned = 0;
+      for (const dev of online) {
+        try {
+          const res = await this.sendRpc(dev.device_id, "list_tasks");
+          for (const task of res.tasks ?? []) {
+            if (task.status === "complete" || task.status === "removed") continue;
+            await this.spawnTaskCard(msg.chat.id, dev.device_id, task);
+            spawned += 1;
+          }
+        } catch {
+          // Skip
+        }
+      }
+      if (spawned === 0) {
+        await this.telegram.sendMessage(msg.chat.id, "📭 No active or paused downloads across online devices.");
+      }
+      return;
+    }
+
+    if (cmd === "/add") {
+      const [rawUrl, customName] = argText.split("|").map((s) => s.trim());
+      const urls = extractUrls(rawUrl || "");
+      if (urls.length === 0) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/add https://... | custom_name.zip</code>");
+        return;
+      }
+      const res = await this.sendRpc(devId, "queue_download", {
+        url: urls[0],
+        ...(customName ? { filename: customName } : {}),
+      });
+      if (!res.ok || !res.task) {
+        await this.telegram.sendMessage(msg.chat.id, `❌ Failed: <code>${escapeHtml(res.error || "Unknown")}</code>`);
+      } else {
+        await this.spawnTaskCard(msg.chat.id, devId, res.task);
+      }
+      return;
+    }
+
+    if (cmd === "/pauseall" || cmd === "/resumeall" || cmd === "/clean") {
+      const action = cmd === "/pauseall" ? "pause_all" : cmd === "/resumeall" ? "resume_all" : "purge_stopped";
+      await Promise.allSettled(online.map((d) => this.sendRpc(d.device_id, action)));
+      await this.telegram.sendMessage(msg.chat.id, `✅ Sent <code>${action}</code> to ${online.length} device(s).`);
+      return;
+    }
+
+    if (cmd === "/history") {
+      const res = await this.sendRpc(devId, "list_tasks");
+      const done = (res.tasks ?? []).filter((t) => t.status === "complete" || t.status === "error").slice(0, 12);
+      if (done.length === 0) {
+        await this.telegram.sendMessage(msg.chat.id, "📜 No completed/failed history in aria2 memory.");
+        return;
+      }
+      const lines = [`📜 <b>Recent History</b> (📱 <code>${escapeHtml(devId)}</code>)`];
+      for (const t of done) {
+        const icon = t.status === "complete" ? "✅" : "❌";
+        lines.push(`${icon} <code>${escapeHtml(t.filename)}</code> (${formatBytes(t.total_length)})`);
+      }
+      await this.telegram.sendMessage(msg.chat.id, lines.join("\n"));
+      return;
+    }
+
+    if (cmd === "/savesession") {
+      const d = await this.runTool(devId, "aria2_save");
+      await this.telegram.sendMessage(msg.chat.id, d.ok ? "💾 aria2 session saved." : `❌ ${escapeHtml(String(d.error))}`);
+      return;
+    }
+
+    if (cmd === "/limit") {
+      const [gid, rate] = argText.split(/\s+/);
+      if (!gid || !rate) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/limit &lt;gid&gt; 2M</code> (use <code>0</code> for unlimited)");
+        return;
+      }
+      const d = await this.runTool(devId, "aria2_task_limit", { gid, limit: rate });
+      await this.telegram.sendMessage(msg.chat.id, d.ok ? `🎚 Task <code>${escapeHtml(gid)}</code> limit set to <code>${escapeHtml(rate)}</code>.` : `❌ ${escapeHtml(String(d.error))}`);
+      return;
+    }
+
+    if (cmd === "/speedlimit") {
+      const [down, up] = argText.split(/\s+/);
+      if (!down) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/speedlimit 5M [1M]</code> (use <code>0</code> for unlimited)");
+        return;
+      }
+      const d = await this.runTool(devId, "aria2_global_limits", { download_limit: down, ...(up ? { upload_limit: up } : {}) });
+      await this.telegram.sendMessage(msg.chat.id, d.ok ? `🚦 Global limit updated (down: <code>${escapeHtml(down)}</code>).` : `❌ ${escapeHtml(String(d.error))}`);
+      return;
+    }
+
+    if (cmd === "/maxdl") {
+      const n = Number(argText.trim());
+      if (!Number.isInteger(n) || n < 1 || n > 16) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/maxdl &lt;1..16&gt;</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "aria2_global_limits", { max_concurrent: n });
+      await this.telegram.sendMessage(msg.chat.id, d.ok ? `🔢 Max concurrent downloads set to <b>${n}</b>.` : `❌ ${escapeHtml(String(d.error))}`);
+      return;
+    }
+
+    if (cmd === "/top") {
+      if (!argText) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/top &lt;gid&gt;</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "aria2_top", { gid: argText.trim() });
+      await this.telegram.sendMessage(msg.chat.id, d.ok ? `⬆ Moved <code>${escapeHtml(argText.trim())}</code> to queue position ${d.position}.` : `❌ ${escapeHtml(String(d.error))}`);
+      return;
+    }
+
+    if (cmd === "/mirror") {
+      const [gid, ...rest] = argText.split(/\s+/);
+      const urls = extractUrls(rest.join(" "));
+      if (!gid || urls.length === 0) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/mirror &lt;gid&gt; https://mirror.example.com/file</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "aria2_mirror", { gid, url: urls[0] });
+      await this.telegram.sendMessage(msg.chat.id, d.ok ? `🪞 Added mirror URI to <code>${escapeHtml(gid)}</code>.` : `❌ ${escapeHtml(String(d.error))}`);
+      return;
+    }
+
+    if (cmd === "/info") {
+      if (!argText) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/info &lt;gid&gt;</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "aria2_info", { gid: argText.trim() });
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        d.ok ? `<pre>${escapeHtml(JSON.stringify(d.raw, null, 2).slice(0, 3500))}</pre>` : `❌ ${escapeHtml(String(d.error))}`,
+      );
+      return;
+    }
+
+    // --- Wi-Fi & Network commands ---
+    if (cmd === "/wifi") {
+      const d = await this.runTool(devId, "wifi_info");
+      await this.telegram.sendMessage(msg.chat.id, formatWifiInfo(d));
+      return;
+    }
+
+    if (cmd === "/wifiscan") {
+      const d = await this.runTool(devId, "wifi_scan");
+      const view = formatWifiScan(devId, d, (idx, ssid) => {
+        this.ctx.storage.sql.exec(
+          "INSERT OR REPLACE INTO wifi_cache (cache_key, ssid) VALUES (?, ?)",
+          `${devId}:${idx}`,
+          ssid,
+        );
+      });
+      await this.telegram.sendMessage(msg.chat.id, view.text, view.keyboard);
+      return;
+    }
+
+    if (cmd === "/wificonnect") {
+      const parts = argText.split(/\s+/);
+      const ssid = parts[0] ?? "";
+      const password = parts.length > 1 ? argText.slice(ssid.length).trim() : undefined;
+      if (!ssid) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/wificonnect &lt;SSID&gt; [password]</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "wifi_connect", { ssid, password });
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        d.ok ? `🔌 ${escapeHtml(String(d.message || "Connected"))}` : `❌ ${escapeHtml(String(d.error))}`,
+      );
+      return;
+    }
+
+    if (cmd === "/wifion" || cmd === "/wifioff") {
+      const enabled = cmd === "/wifion";
+      const d = await this.runTool(devId, "wifi_toggle", { enabled });
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        d.ok ? `📶 ${escapeHtml(String(d.message))}` : `❌ ${escapeHtml(String(d.error))}`,
+      );
+      return;
+    }
+
+    if (cmd === "/speedtest") {
+      const status = await this.telegram.sendMessage(msg.chat.id, `⚡ Running speedtest on 📱 <code>${escapeHtml(devId)}</code>...`);
+      const d = await this.runTool(devId, "speedtest", {}, 45000);
+      const text = formatSpeedtest(devId, d);
+      if (status) await this.telegram.editMessageText(msg.chat.id, status.message_id, text);
+      else await this.telegram.sendMessage(msg.chat.id, text);
+      return;
+    }
+
+    if (cmd === "/ping") {
+      const host = argText.trim() || "1.1.1.1";
+      const d = await this.runTool(devId, "ping", { host });
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        d.ok ? `🏓 <b>Ping ${escapeHtml(String(d.host))}:</b> avg <code>${d.avg_ms} ms</code> (min ${d.min_ms}, max ${d.max_ms})` : `❌ ${escapeHtml(String(d.error))}`,
+      );
+      return;
+    }
+
+    if (cmd === "/ip") {
+      const d = await this.runTool(devId, "ip_info");
+      const localIps = Array.isArray(d.local_ips) ? d.local_ips.join(", ") : "--";
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        `🌐 <b>Network Identity</b> (📱 <code>${escapeHtml(devId)}</code>)\n` +
+          `• <b>Public IP:</b> <code>${escapeHtml(String(d.public_ip || "?"))}</code> (${escapeHtml(String(d.colo || ""))})\n` +
+          `• <b>Local / LAN IPs:</b> <code>${escapeHtml(localIps || "none")}</code>\n` +
+          `• <b>SSH (sshd):</b> ${d.sshd_running ? "🟢 Running (port 8022)" : "🔴 Stopped"}`,
+      );
+      return;
+    }
+
+    if (cmd === "/dns") {
+      if (!argText) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/dns example.com</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "dns_lookup", { domain: argText.trim() });
+      const addrs = Array.isArray(d.addresses) ? d.addresses.join("\n") : "";
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        d.ok ? `🧭 <b>DNS for ${escapeHtml(String(d.domain))}:</b>\n<pre>${escapeHtml(addrs)}</pre>` : `❌ ${escapeHtml(String(d.error))}`,
+      );
+      return;
+    }
+
+    if (cmd === "/probe") {
+      const urls = extractUrls(argText);
+      if (urls.length === 0) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/probe https://example.com/file.zip</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "probe_url", { url: urls[0] });
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        d.ok
+          ? `🔎 <b>Link Probe</b>\n• <b>HTTP:</b> ${d.status_code}\n• <b>Size:</b> ${formatBytes(Number(d.content_length || 0))}\n• <b>Type:</b> <code>${escapeHtml(String(d.content_type))}</code>\n• <b>Resume Support:</b> <code>${escapeHtml(String(d.accept_ranges))}</code>\n• <b>Final URL:</b> <code>${escapeHtml(String(d.final_url).slice(0, 200))}</code>`
+          : `❌ ${escapeHtml(String(d.error))}`,
+      );
+      return;
+    }
+
+    if (cmd === "/netstats") {
+      const d = await this.runTool(devId, "net_stats");
+      if (!d.ok) {
+        await this.telegram.sendMessage(msg.chat.id, `❌ ${escapeHtml(String(d.error))}`);
+        return;
+      }
+      const ifaces = (d.interfaces as Array<Record<string, unknown>>) ?? [];
+      const lines = [`📊 <b>Network Traffic</b> (📱 <code>${escapeHtml(devId)}</code>)`];
+      for (const inf of ifaces) {
+        lines.push(`• <code>${escapeHtml(String(inf.iface))}</code>: ⬇ ${formatBytes(Number(inf.rx_bytes))} | ⬆ ${formatBytes(Number(inf.tx_bytes))}`);
+      }
+      await this.telegram.sendMessage(msg.chat.id, lines.join("\n"));
+      return;
+    }
+
+    // --- Storage Sorter commands ---
+    if (cmd === "/storage") {
+      const d = await this.runTool(devId, "storage_summary");
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        `💾 <b>Storage Summary</b> (📱 <code>${escapeHtml(devId)}</code>)\n` +
+          `• <b>Free:</b> ${formatBytes(Number(d.free_bytes || 0))} / ${formatBytes(Number(d.total_bytes || 0))}\n` +
+          `• <b>Download Folder:</b> <code>${escapeHtml(String(d.root || ""))}</code>\n` +
+          `• <b>Files Managed:</b> ${d.managed_files} (${formatBytes(Number(d.managed_bytes || 0))})`,
+        {
+          inline_keyboard: [
+            [
+              { text: "🗂 Browse & Sort", callback_data: `fl|${devId}|size|0` },
+              { text: "🔥 Largest Files", callback_data: `x|${devId}|files_largest` },
+            ],
+          ],
+        },
+      );
+      return;
+    }
+
+    if (cmd === "/files") {
+      const sortBy = ["size", "date", "name"].includes(argText.toLowerCase()) ? argText.toLowerCase() : "size";
+      const d = await this.runTool(devId, "files_list", { sort_by: sortBy, page: 0, page_size: 8 });
+      const view = formatStorageBrowser(devId, d, (p) => this.registerFileToken(devId, p));
+      await this.telegram.sendMessage(msg.chat.id, view.text, view.keyboard);
+      return;
+    }
+
+    if (cmd === "/largest") {
+      const d = await this.runTool(devId, "files_largest", { limit: 12 });
+      const items = (d.items as FileItemDTO[]) ?? [];
+      await this.sendCleanupList(msg.chat.id, devId, "🔥 <b>Largest Files (Tap to Delete)</b>", items);
+      return;
+    }
+
+    if (cmd === "/oldfiles") {
+      const days = Number(argText.trim()) || 7;
+      const d = await this.runTool(devId, "files_old", { days });
+      const items = (d.items as FileItemDTO[]) ?? [];
+      await this.sendCleanupList(msg.chat.id, devId, `⏳ <b>Files Older Than ${days} Days</b>`, items);
+      return;
+    }
+
+    if (cmd === "/orphans") {
+      const d = await this.runTool(devId, "files_orphans");
+      const items = (d.items as FileItemDTO[]) ?? [];
+      await this.sendCleanupList(msg.chat.id, devId, "🩹 <b>Orphan Partial / .aria2 Files</b>", items);
+      return;
+    }
+
+    if (cmd === "/find") {
+      if (!argText) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/find &lt;query&gt;</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "files_search", { query: argText });
+      const items = (d.items as FileItemDTO[]) ?? [];
+      await this.sendCleanupList(msg.chat.id, devId, `🔎 <b>Search: ${escapeHtml(argText)}</b>`, items);
+      return;
+    }
+
+    if (cmd === "/del") {
+      if (!argText) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/del &lt;relative_filename&gt;</code>");
+        return;
+      }
+      const token = this.registerFileToken(devId, argText.trim());
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        `⚠️ Confirm permanent deletion on 📱 <code>${escapeHtml(devId)}</code>:\n<code>${escapeHtml(argText.trim())}</code>`,
+        {
+          inline_keyboard: [
+            [
+              { text: "🗑 Yes, Delete", callback_data: `fdc|${devId}|${token}` },
+              { text: "✖ Cancel", callback_data: "m|stor" },
+            ],
+          ],
+        },
+      );
+      return;
+    }
+
+    if (cmd === "/rename") {
+      const [oldP, newName] = argText.split("|").map((s) => s.trim());
+      if (!oldP || !newName) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/rename old.zip | new.zip</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "file_rename", { path: oldP, new_name: newName });
+      await this.telegram.sendMessage(msg.chat.id, d.ok ? `✅ Renamed to <code>${escapeHtml(String(d.new))}</code>.` : `❌ ${escapeHtml(String(d.error))}`);
+      return;
+    }
+
+    if (cmd === "/mkdir") {
+      if (!argText) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/mkdir Movies</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "file_mkdir", { path: argText.trim() });
+      await this.telegram.sendMessage(msg.chat.id, d.ok ? `📁 Created <code>${escapeHtml(String(d.created))}</code>.` : `❌ ${escapeHtml(String(d.error))}`);
+      return;
+    }
+
+    if (cmd === "/move") {
+      const [src, dest] = argText.split("|").map((s) => s.trim());
+      if (!src || !dest) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/move movie.mkv | Movies</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "file_move", { src, dest });
+      await this.telegram.sendMessage(msg.chat.id, d.ok ? `📦 Moved to <code>${escapeHtml(String(d.moved_to))}</code>.` : `❌ ${escapeHtml(String(d.error))}`);
+      return;
+    }
+
+    if (cmd === "/hash") {
+      if (!argText) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/hash &lt;filename&gt;</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "file_hash", { path: argText.trim() }, 45000);
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        d.ok
+          ? `🔐 <b>Checksums for</b> <code>${escapeHtml(String(d.file))}</code>\n• <b>MD5:</b> <code>${d.md5}</code>\n• <b>SHA-256:</b> <code>${d.sha256}</code>`
+          : `❌ ${escapeHtml(String(d.error))}`,
+      );
+      return;
+    }
+
+    // --- Device, Power & Termux commands ---
+    if (cmd === "/sysinfo") {
+      const d = await this.runTool(devId, "sysinfo");
+      await this.telegram.sendMessage(msg.chat.id, formatSysInfo(devId, d));
+      return;
+    }
+
+    if (cmd === "/battery") {
+      const d = await this.runTool(devId, "battery");
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        d.ok
+          ? `🔋 <b>Battery</b> (📱 <code>${escapeHtml(devId)}</code>): <b>${d.percentage}%</b> (${escapeHtml(String(d.status || "?"))})` +
+              (d.temperature !== undefined ? ` | Temp: ${d.temperature}°C` : "")
+          : `❌ ${escapeHtml(String(d.error))}`,
+      );
+      return;
+    }
+
+    if (cmd === "/clipget") {
+      const d = await this.runTool(devId, "clip_get");
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        d.ok ? `📋 <b>Clipboard:</b>\n<pre>${escapeHtml(String(d.text || "(empty)"))}</pre>` : `❌ ${escapeHtml(String(d.error))}`,
+      );
+      return;
+    }
+
+    if (cmd === "/clipset") {
+      if (!argText) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/clipset text to copy</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "clip_set", { text: argText });
+      await this.telegram.sendMessage(msg.chat.id, d.ok ? "📝 Clipboard updated." : `❌ ${escapeHtml(String(d.error))}`);
+      return;
+    }
+
+    if (cmd === "/wakelock") {
+      const enabled = argText.toLowerCase() !== "off";
+      const d = await this.runTool(devId, "wakelock", { enabled });
+      await this.telegram.sendMessage(msg.chat.id, d.ok ? `🔒 ${escapeHtml(String(d.message))}` : `❌ ${escapeHtml(String(d.error))}`);
+      return;
+    }
+
+    if (cmd === "/locate") {
+      const d = await this.runTool(devId, "locate");
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        d.ok ? `📍 Triggered on <code>${escapeHtml(devId)}</code>: ${escapeHtml(String(d.actions))}` : `❌ ${escapeHtml(String(d.error))}`,
+      );
+      return;
+    }
+
+    if (cmd === "/procs") {
+      const d = await this.runTool(devId, "procs");
+      const procs = Array.isArray(d.processes) ? d.processes.join("\n") : "";
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        d.ok ? `⚙ <b>Processes</b> (📱 <code>${escapeHtml(devId)}</code>)\n<pre>${escapeHtml(procs || "none")}</pre>` : `❌ ${escapeHtml(String(d.error))}`,
+      );
+      return;
+    }
+
+    if (cmd === "/logs") {
+      const [kindRaw, linesRaw] = argText.split(/\s+/);
+      const kind = ["bot", "aria2", "supervisor"].includes((kindRaw || "").toLowerCase()) ? kindRaw.toLowerCase() : "bot";
+      const lines = Number(linesRaw) || 30;
+      const d = await this.runTool(devId, "logs_tail", { kind, lines });
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        d.ok ? `🧾 <b>${kind}.log</b> (📱 <code>${escapeHtml(devId)}</code>)\n<pre>${escapeHtml(String(d.content || "(empty)"))}</pre>` : `❌ ${escapeHtml(String(d.error))}`,
+      );
+      return;
+    }
+
+    if (cmd === "/ssh") {
+      const action = argText.trim().toLowerCase() || "status";
+      const d = await this.runTool(devId, "ssh_ctrl", { action });
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        d.ok ? `🔑 <b>SSH:</b> ${escapeHtml(String(d.message || (d.running ? "Running" : "Stopped")))}` : `❌ ${escapeHtml(String(d.error))}`,
+      );
+      return;
+    }
+
+    // --- Scheduler commands ---
+    if (cmd === "/schedule") {
+      const [when, ...rest] = argText.split(/\s+/);
+      const urls = extractUrls(rest.join(" "));
+      if (!when || urls.length === 0) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/schedule 23:30 https://...</code> or <code>/schedule 30m https://...</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "schedule_add", { when, url: urls[0] });
+      if (d.ok && d.job) {
+        const job = d.job as Record<string, unknown>;
+        const dt = new Date(Number(job.run_at) * 1000).toISOString().replace("T", " ").slice(0, 19) + " UTC";
+        await this.telegram.sendMessage(msg.chat.id, `⏰ Scheduled job <code>${job.job_id}</code> on 📱 <code>${escapeHtml(devId)}</code> for <code>${dt}</code>.`);
+      } else {
+        await this.telegram.sendMessage(msg.chat.id, `❌ ${escapeHtml(String(d.error))}`);
+      }
+      return;
+    }
+
+    if (cmd === "/schedules") {
+      const d = await this.runTool(devId, "schedule_list");
+      const jobs = (d.jobs as Array<Record<string, unknown>>) ?? [];
+      if (jobs.length === 0) {
+        await this.telegram.sendMessage(msg.chat.id, "🗓 No scheduled downloads.");
+        return;
+      }
+      const lines = [`🗓 <b>Scheduled Downloads</b> (📱 <code>${escapeHtml(devId)}</code>)`];
+      const rows: InlineButton[][] = [];
+      for (const j of jobs) {
+        const dt = new Date(Number(j.run_at) * 1000).toISOString().replace("T", " ").slice(0, 16) + " UTC";
+        lines.push(`• <code>${j.job_id}</code> @ <code>${dt}</code> — ${escapeHtml(String(j.url).slice(0, 50))}`);
+        rows.push([{ text: `✖ Cancel ${j.job_id}`, callback_data: `sc|${devId}|${j.job_id}` }]);
+      }
+      await this.telegram.sendMessage(msg.chat.id, lines.join("\n"), { inline_keyboard: rows });
+      return;
+    }
+
+    if (cmd === "/unschedule") {
+      if (!argText) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/unschedule &lt;job_id&gt;</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "schedule_delete", { job_id: argText.trim() });
+      await this.telegram.sendMessage(msg.chat.id, d.ok ? `❎ Cancelled job <code>${escapeHtml(argText.trim())}</code>.` : "Job not found.");
+      return;
+    }
+
+    await this.telegram.sendMessage(msg.chat.id, "❓ Unknown command. Try /menu or /help.");
+  }
+
+  private async sendCleanupList(
+    chatId: number,
+    deviceId: string,
+    title: string,
+    items: FileItemDTO[],
+  ): Promise<void> {
+    if (items.length === 0) {
+      await this.telegram.sendMessage(chatId, `${title}\n\n<i>No matching files found.</i>`);
+      return;
+    }
+    const lines = [title];
+    const rows: InlineButton[][] = [];
+    items.slice(0, 12).forEach((item, idx) => {
+      const sizeStr = formatBytes(item.size);
+      lines.push(`${idx + 1}. <code>${escapeHtml(item.rel_path)}</code> (${sizeStr})`);
+      const token = this.registerFileToken(deviceId, item.rel_path);
+      rows.push([{ text: `🗑 Delete ${item.name.slice(0, 20)} (${sizeStr})`, callback_data: `fd|${deviceId}|${token}` }]);
+    });
+    rows.push([{ text: "⬅ Storage Menu", callback_data: "m|stor" }]);
+    await this.telegram.sendMessage(chatId, lines.join("\n"), { inline_keyboard: rows });
+  }
+
+  private async dispatchUrls(chatId: number, userId: number, urls: string[]): Promise<void> {
+    const online = this.listDevices().filter((d) => d.online === 1);
+    if (online.length === 0) {
+      await this.telegram.sendMessage(
+        chatId,
+        "🔴 <b>No devices online.</b> Start the device agent on your phone/PC first.",
+      );
+      return;
+    }
+
+    const defaultId = this.getPreferredDeviceId(userId);
+    const defaultOnline = defaultId ? online.find((d) => d.device_id === defaultId) : undefined;
+    const target = online.length === 1 ? online[0] : defaultOnline;
+
+    if (!target) {
+      const pendingId = crypto.randomUUID().slice(0, 8);
+      this.ctx.storage.sql.exec(
+        "INSERT INTO pending_links (id, urls_json, chat_id, created_at) VALUES (?, ?, ?, ?)",
+        pendingId,
+        JSON.stringify(urls),
+        chatId,
+        Date.now(),
+      );
+      const picker = renderDevicePicker(pendingId, urls.length, online);
+      await this.telegram.sendMessage(chatId, picker.text, picker.keyboard);
+      return;
+    }
+
+    await this.queueUrlsOnDevice(chatId, target.device_id, urls);
+  }
+
+  private async queueUrlsOnDevice(chatId: number, deviceId: string, urls: string[]): Promise<void> {
+    for (const url of urls) {
+      try {
+        const res = await this.sendRpc(deviceId, "queue_download", { url });
+        if (!res.ok || !res.task) {
+          await this.telegram.sendMessage(
+            chatId,
+            `❌ Failed on <code>${escapeHtml(deviceId)}</code>: <code>${escapeHtml(res.error || "Unknown error")}</code>`,
+          );
+          continue;
+        }
+        await this.spawnTaskCard(chatId, deviceId, res.task);
+      } catch (err) {
+        await this.telegram.sendMessage(
+          chatId,
+          `❌ Error talking to <code>${escapeHtml(deviceId)}</code>: <code>${escapeHtml(String(err))}</code>`,
+        );
+      }
+    }
+  }
+
+  private async spawnTaskCard(chatId: number, deviceId: string, task: DownloadTaskDTO): Promise<void> {
+    const rendered = renderTaskCard(deviceId, task);
+    const sent = await this.telegram.sendMessage(chatId, rendered.text, rendered.keyboard);
+    if (!sent) return;
+
+    const now = Date.now();
+    this.ctx.storage.sql.exec(
+      `INSERT OR REPLACE INTO tasks (
+         task_key, device_id, gid, chat_id, message_id, filename, status,
+         total_length, completed_length, download_speed, connections,
+         dir_path, file_path, error_message, last_rendered_hash, last_edit_ts,
+         terminal_notified, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+      `${deviceId}:${task.gid}`,
+      deviceId,
+      task.gid,
+      chatId,
+      sent.message_id,
+      task.filename,
+      task.status,
+      task.total_length,
+      task.completed_length,
+      task.download_speed,
+      task.connections,
+      task.dir_path,
+      task.file_path,
+      task.error_message ?? null,
+      rendered.hash,
+      now,
+      now,
+    );
+  }
+
+  private async handlePendingLinkUpdate(
+    msg: TelegramMessage,
+    userId: number,
+    target: string,
+    urls: string[],
+  ): Promise<void> {
+    if (urls.length === 0) {
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        "⚠️ Send a valid replacement URL, or /cancel_prompt to abort.",
+      );
+      return;
+    }
+    const [deviceId, gid] = target.split(":", 2);
+    try {
+      const res = await this.sendRpc(deviceId, "update_url", { gid, url: urls[0] });
+      if (!res.ok || !res.task) {
+        await this.telegram.sendMessage(
+          msg.chat.id,
+          `❌ Link update failed: <code>${escapeHtml(res.error || "Unknown error")}</code>`,
+        );
+        return;
+      }
+      this.setPendingAction(userId, null, null);
+      const oldKey = `${deviceId}:${gid}`;
+      const newKey = `${deviceId}:${res.task.gid}`;
+      if (!res.replaced_in_place && oldKey !== newKey) {
+        this.ctx.storage.sql.exec(
+          "UPDATE tasks SET task_key = ?, gid = ?, status = ?, terminal_notified = 0 WHERE task_key = ?",
+          newKey,
+          res.task.gid,
+          res.task.status,
+          oldKey,
+        );
+      }
+      const card = this.ctx.storage.sql
+        .exec("SELECT * FROM tasks WHERE task_key = ?", newKey)
+        .toArray()[0] as unknown as StoredTaskCard | undefined;
+      if (card) {
+        const rendered = renderTaskCard(deviceId, res.task);
+        await this.telegram.editMessageText(card.chat_id, card.message_id, rendered.text, rendered.keyboard);
+      }
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        `✅ Updated source link for <code>${escapeHtml(res.task.filename)}</code> on 📱 <code>${escapeHtml(deviceId)}</code>.`,
+      );
+    } catch (err) {
+      await this.telegram.sendMessage(msg.chat.id, `❌ Error: <code>${escapeHtml(String(err))}</code>`);
+    }
+  }
+
+  private async handlePendingWifiPassword(
+    msg: TelegramMessage,
+    userId: number,
+    target: string,
+    rawPassword: string,
+  ): Promise<void> {
+    const idx = target.indexOf(":");
+    const deviceId = target.slice(0, idx);
+    const ssid = target.slice(idx + 1);
+    const password = rawPassword === "-" ? undefined : rawPassword;
+    this.setPendingAction(userId, null, null);
+    const d = await this.runTool(deviceId, "wifi_connect", { ssid, password });
+    await this.telegram.sendMessage(
+      msg.chat.id,
+      d.ok
+        ? `🔌 Connected 📱 <code>${escapeHtml(deviceId)}</code> to <b>${escapeHtml(ssid)}</b>!`
+        : `❌ Failed to connect to <b>${escapeHtml(ssid)}</b>:\n<code>${escapeHtml(String(d.error || d.message))}</code>`,
+    );
+  }
+
+  private async handleCallback(query: TelegramCallbackQuery): Promise<void> {
+    const parsed = query.data ? parseCallbackData(query.data) : null;
+    const message = query.message;
+    if (!parsed || !message) {
+      await this.telegram.answerCallbackQuery(query.id, "Invalid action.");
+      return;
+    }
+
+    if (parsed.kind === "menu") {
+      const devices = this.listDevices();
+      if (parsed.tab === "devices") {
+        const rendered = renderDevicesList(devices, this.getPreferredDeviceId(query.from.id));
+        await this.telegram.editMessageText(message.chat.id, message.message_id, rendered.text, rendered.keyboard);
+        await this.telegram.answerCallbackQuery(query.id);
+        return;
+      }
+      const online = devices.filter((d) => d.online === 1);
+      const target = this.resolveTargetDevice(query.from.id);
+      const view = renderControlCenter(parsed.tab, target?.device_id ?? null, online.length);
+      await this.telegram.editMessageText(message.chat.id, message.message_id, view.text, view.keyboard);
+      await this.telegram.answerCallbackQuery(query.id);
+      return;
+    }
+
+    if (parsed.kind === "files_page") {
+      try {
+        const d = await this.runTool(parsed.deviceId, "files_list", {
+          sort_by: parsed.sortBy,
+          page: parsed.page,
+          page_size: 8,
+        });
+        const view = formatStorageBrowser(parsed.deviceId, d, (p) => this.registerFileToken(parsed.deviceId, p));
+        await this.telegram.editMessageText(message.chat.id, message.message_id, view.text, view.keyboard);
+        await this.telegram.answerCallbackQuery(query.id);
+      } catch (err) {
+        await this.telegram.answerCallbackQuery(query.id, String(err), true);
+      }
+      return;
+    }
+
+    if (parsed.kind === "file_del_ask") {
+      const ref = this.resolveFileToken(parsed.fileToken);
+      if (!ref) {
+        await this.telegram.answerCallbackQuery(query.id, "File reference expired. Refresh list.", true);
+        return;
+      }
+      await this.telegram.editMessageText(
+        message.chat.id,
+        message.message_id,
+        `⚠️ <b>Delete permanently?</b>\n📱 <code>${escapeHtml(ref.device_id)}</code>\n📄 <code>${escapeHtml(ref.rel_path)}</code>`,
+        {
+          inline_keyboard: [
+            [
+              { text: "🗑 Confirm Delete", callback_data: `fdc|${ref.device_id}|${parsed.fileToken}` },
+              { text: "⬅ Cancel", callback_data: `fl|${ref.device_id}|size|0` },
+            ],
+          ],
+        },
+      );
+      await this.telegram.answerCallbackQuery(query.id);
+      return;
+    }
+
+    if (parsed.kind === "file_del_yes") {
+      const ref = this.resolveFileToken(parsed.fileToken);
+      if (!ref) {
+        await this.telegram.answerCallbackQuery(query.id, "File reference expired.", true);
+        return;
+      }
+      const d = await this.runTool(ref.device_id, "file_delete", { path: ref.rel_path });
+      await this.telegram.answerCallbackQuery(query.id, d.ok ? "Deleted!" : String(d.error), !d.ok);
+      await this.telegram.editMessageText(
+        message.chat.id,
+        message.message_id,
+        d.ok
+          ? `🗑 <b>Deleted:</b> <code>${escapeHtml(ref.rel_path)}</code>\n💾 Freed: <b>${formatBytes(Number(d.freed_bytes || 0))}</b>`
+          : `❌ Delete failed: <code>${escapeHtml(String(d.error))}</code>`,
+        { inline_keyboard: [[{ text: "🗂 Back to Files", callback_data: `fl|${ref.device_id}|size|0` }]] },
+      );
+      return;
+    }
+
+    if (parsed.kind === "file_hash") {
+      const ref = this.resolveFileToken(parsed.fileToken);
+      if (!ref) {
+        await this.telegram.answerCallbackQuery(query.id, "File reference expired.", true);
+        return;
+      }
+      await this.telegram.answerCallbackQuery(query.id, "Computing checksums...");
+      const d = await this.runTool(ref.device_id, "file_hash", { path: ref.rel_path }, 45000);
+      await this.telegram.sendMessage(
+        message.chat.id,
+        d.ok
+          ? `🔐 <code>${escapeHtml(ref.rel_path)}</code>\n• <b>MD5:</b> <code>${d.md5}</code>\n• <b>SHA-256:</b> <code>${d.sha256}</code>`
+          : `❌ ${escapeHtml(String(d.error))}`,
+      );
+      return;
+    }
+
+    if (parsed.kind === "wifi_pick") {
+      const row = this.ctx.storage.sql
+        .exec("SELECT ssid FROM wifi_cache WHERE cache_key = ?", `${parsed.deviceId}:${parsed.scanIdx}`)
+        .toArray()[0];
+      if (!row) {
+        await this.telegram.answerCallbackQuery(query.id, "Scan expired, please rescan.", true);
+        return;
+      }
+      const ssid = String(row.ssid);
+      this.setPendingAction(query.from.id, "wifi_password", `${parsed.deviceId}:${ssid}`);
+      await this.telegram.sendMessage(
+        message.chat.id,
+        `🔑 Enter Wi-Fi password for <b>${escapeHtml(ssid)}</b> (or send <code>-</code> for open network, or /cancel_prompt to abort):`,
+      );
+      await this.telegram.answerCallbackQuery(query.id, "Enter password in chat");
+      return;
+    }
+
+    if (parsed.kind === "sched_del") {
+      const d = await this.runTool(parsed.deviceId, "schedule_delete", { job_id: parsed.jobId });
+      await this.telegram.answerCallbackQuery(query.id, d.ok ? "Cancelled job" : "Not found");
+      if (d.ok) {
+        await this.telegram.editMessageText(message.chat.id, message.message_id, `❎ Cancelled scheduled job <code>${escapeHtml(parsed.jobId)}</code>.`);
+      }
+      return;
+    }
+
+    if (parsed.kind === "tool") {
+      await this.handleToolCallback(query, message, parsed.deviceId, parsed.tool);
+      return;
+    }
+
+    if (parsed.kind === "set_default") {
+      const newDefault = parsed.deviceId || null;
+      this.setPreferredDeviceId(query.from.id, newDefault);
+      const rendered = renderDevicesList(this.listDevices(), newDefault);
+      await this.telegram.editMessageText(message.chat.id, message.message_id, rendered.text, rendered.keyboard);
+      await this.telegram.answerCallbackQuery(query.id, newDefault ? `Default set to ${newDefault}` : "Default cleared");
+      return;
+    }
+
+    if (parsed.kind === "device_status") {
+      try {
+        const res = await this.sendRpc(parsed.deviceId, "get_status");
+        if (res.device) this.upsertDevice(res.device, true);
+        await this.telegram.answerCallbackQuery(
+          query.id,
+          `${parsed.deviceId}: ${res.device?.num_active ?? 0} active, ${formatBytes(res.device?.free_bytes ?? 0)} free`,
+          true,
+        );
+      } catch (err) {
+        await this.telegram.answerCallbackQuery(query.id, String(err), true);
+      }
+      return;
+    }
+
+    if (parsed.kind === "cancel_pick") {
+      this.ctx.storage.sql.exec("DELETE FROM pending_links WHERE id = ?", parsed.pendingId);
+      await this.telegram.editMessageText(message.chat.id, message.message_id, "❎ Cancelled.");
+      await this.telegram.answerCallbackQuery(query.id, "Cancelled");
+      return;
+    }
+
+    if (parsed.kind === "pick") {
+      const row = this.ctx.storage.sql
+        .exec("SELECT urls_json, chat_id FROM pending_links WHERE id = ?", parsed.pendingId)
+        .toArray()[0];
+      if (!row) {
+        await this.telegram.answerCallbackQuery(query.id, "Selection expired.", true);
+        return;
+      }
+      this.ctx.storage.sql.exec("DELETE FROM pending_links WHERE id = ?", parsed.pendingId);
+      const urls = JSON.parse(String(row.urls_json)) as string[];
+      await this.telegram.editMessageText(
+        message.chat.id,
+        message.message_id,
+        `📲 Dispatching ${urls.length} link(s) to 📱 <code>${escapeHtml(parsed.deviceId)}</code>...`,
+      );
+      await this.telegram.answerCallbackQuery(query.id, `Queued on ${parsed.deviceId}`);
+      await this.queueUrlsOnDevice(Number(row.chat_id), parsed.deviceId, urls);
+      return;
+    }
+
+    // Task action callback
+    const { action, deviceId, gid } = parsed;
+    if (action === "ca") {
+      await this.telegram.editReplyMarkup(message.chat.id, message.message_id, buildCancelConfirmKeyboard(deviceId, gid));
+      await this.telegram.answerCallbackQuery(query.id);
+      return;
+    }
+
+    if (action === "u") {
+      this.setPendingAction(query.from.id, "update_link", `${deviceId}:${gid}`);
+      await this.telegram.sendMessage(
+        message.chat.id,
+        `🔗 Send the replacement URL for 📱 <code>${escapeHtml(deviceId)}</code> (GID <code>${escapeHtml(gid)}</code>).\nSend /cancel_prompt to abort.`,
+      );
+      await this.telegram.answerCallbackQuery(query.id, "Waiting for new URL...");
+      return;
+    }
+
+    try {
+      if (action === "ck" || action === "cd") {
+        const deletePartial = action === "cd";
+        await this.sendRpc(deviceId, "cancel", { gid, delete_partial: deletePartial });
+        const label = deletePartial
+          ? "🗑 <b>Cancelled &amp; Deleted Partial Data</b>"
+          : "🛑 <b>Cancelled (Partial Kept)</b>";
+        await this.telegram.editMessageText(
+          message.chat.id,
+          message.message_id,
+          `${label}\n📱 <code>${escapeHtml(deviceId)}</code> | 🆔 <code>${escapeHtml(gid)}</code>`,
+        );
+        this.ctx.storage.sql.exec(
+          "UPDATE tasks SET status = 'removed', terminal_notified = 1 WHERE task_key = ?",
+          `${deviceId}:${gid}`,
+        );
+        await this.telegram.answerCallbackQuery(query.id, "Cancelled");
+        return;
+      }
+
+      const rpcAction = action === "p" ? "pause" : action === "r" ? "resume" : "get_status";
+      const res = await this.sendRpc(deviceId, rpcAction, { gid });
+      if (res.task) {
+        const rendered = renderTaskCard(deviceId, res.task);
+        await this.telegram.editMessageText(message.chat.id, message.message_id, rendered.text, rendered.keyboard);
+        this.ctx.storage.sql.exec(
+          "UPDATE tasks SET status = ?, last_rendered_hash = ?, last_edit_ts = ? WHERE task_key = ?",
+          res.task.status,
+          rendered.hash,
+          Date.now(),
+          `${deviceId}:${gid}`,
+        );
+      }
+      await this.telegram.answerCallbackQuery(
+        query.id,
+        action === "p" ? "Paused" : action === "r" ? "Resumed" : action === "cb" ? "Kept download" : "Refreshed",
+      );
+    } catch (err) {
+      await this.telegram.answerCallbackQuery(query.id, String(err), true);
+    }
+  }
+
+  private async handleToolCallback(
+    query: TelegramCallbackQuery,
+    message: TelegramMessage,
+    deviceId: string,
+    tool: string,
+  ): Promise<void> {
+    if (deviceId === "none") {
+      await this.telegram.answerCallbackQuery(query.id, "No online device.", true);
+      return;
+    }
+
+    await this.telegram.answerCallbackQuery(query.id, `Running ${tool}...`);
+    const fakeMsg: TelegramMessage = { ...message, from: query.from };
+    const toolToCmd: Record<string, [string, string]> = {
+      list_cards: ["/list", ""],
+      history: ["/history", ""],
+      pause_all: ["/pauseall", ""],
+      resume_all: ["/resumeall", ""],
+      purge_stopped: ["/clean", ""],
+      aria2_save: ["/savesession", ""],
+      wifi_info: ["/wifi", ""],
+      wifi_scan: ["/wifiscan", ""],
+      wifi_on: ["/wifion", ""],
+      wifi_off: ["/wifioff", ""],
+      speedtest: ["/speedtest", ""],
+      ip_info: ["/ip", ""],
+      ping: ["/ping", "1.1.1.1"],
+      net_stats: ["/netstats", ""],
+      storage_summary: ["/storage", ""],
+      files_largest: ["/largest", ""],
+      files_orphans: ["/orphans", ""],
+      files_old: ["/oldfiles", "7"],
+      sysinfo: ["/sysinfo", ""],
+      battery: ["/battery", ""],
+      clip_get: ["/clipget", ""],
+      locate: ["/locate", ""],
+      wakelock_on: ["/wakelock", "on"],
+      wakelock_off: ["/wakelock", "off"],
+      ssh_start: ["/ssh", "start"],
+      ssh_stop: ["/ssh", "stop"],
+      procs: ["/procs", ""],
+      logs_bot: ["/logs", "bot 30"],
+      logs_aria2: ["/logs", "aria2 30"],
+      schedule_list: ["/schedules", ""],
+    };
+
+    const mapped = toolToCmd[tool];
+    if (!mapped) {
+      await this.telegram.sendMessage(message.chat.id, `❓ Unknown action: ${escapeHtml(tool)}`);
+      return;
+    }
+    this.setPreferredDeviceId(query.from.id, deviceId);
+    await this.handleCommand(mapped[0], mapped[1], fakeMsg, query.from.id);
+  }
+}

@@ -1,0 +1,116 @@
+"""Unit tests for DeviceTools (storage sorter, security sandbox, log redaction) and ScheduleStore."""
+
+from __future__ import annotations
+
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+from config.settings import Settings
+from core.device_tools import DeviceTools
+from core.scheduler import ScheduleStore, parse_schedule_time
+
+
+def _make_settings(tmp_path: Path) -> Settings:
+    dl = tmp_path / "downloads"
+    logs = tmp_path / "logs"
+    dl.mkdir(parents=True, exist_ok=True)
+    logs.mkdir(parents=True, exist_ok=True)
+    return Settings(
+        telegram_bot_token="999:SUPERSECRETTOKEN",
+        authorized_user_id=12345,
+        aria2_rpc_url="http://127.0.0.1:6800/jsonrpc",
+        aria2_rpc_port=6800,
+        aria2_rpc_secret="ARIA2SECRET999",
+        download_dir=dl,
+        session_file=tmp_path / "aria2.session",
+        state_db_path=tmp_path / "state.db",
+        log_dir=logs,
+        poll_interval_active=3.0,
+        poll_interval_idle=15.0,
+        stall_timeout_seconds=120,
+        telegram_edit_min_interval=3.0,
+        max_concurrent_downloads=3,
+        log_level="INFO",
+        cloudflare_hub_ws_url="wss://hub.example/ws/device",
+        device_auth_token="DEVICETOKEN999",
+    )
+
+
+def test_storage_sorter_and_path_sandbox(tmp_path: Path) -> None:
+    settings = _make_settings(tmp_path)
+    tools = DeviceTools(settings)
+
+    (settings.download_dir / "small.txt").write_bytes(b"a" * 10)
+    (settings.download_dir / "large.bin").write_bytes(b"b" * 500)
+    sub = settings.download_dir / "Movies"
+    sub.mkdir()
+    (sub / "clip.mp4").write_bytes(b"c" * 200)
+
+    # Ensure traversal is blocked
+    with pytest.raises(ValueError, match="escapes"):
+        tools.delete_file("../outside.txt")
+
+    by_size = tools.list_files(sort_by="size", files_only=True)
+    names = [item["name"] for item in by_size["items"]]
+    assert names == ["large.bin", "clip.mp4", "small.txt"]
+
+    largest = tools.find_largest_files(limit=2)
+    assert [i["name"] for i in largest["items"]] == ["large.bin", "clip.mp4"]
+
+    hashes = tools.compute_hashes("small.txt")
+    assert hashes["ok"] is True
+    assert len(hashes["sha256"]) == 64
+
+    renamed = tools.rename_file("small.txt", "renamed.txt")
+    assert renamed["ok"] is True
+    moved = tools.move_file("renamed.txt", "Movies")
+    assert moved["moved_to"] == "Movies/renamed.txt"
+
+    deleted = tools.delete_file("large.bin")
+    assert deleted["ok"] is True
+    assert deleted["freed_bytes"] == 500
+
+
+def test_orphans_and_log_redaction(tmp_path: Path) -> None:
+    settings = _make_settings(tmp_path)
+    tools = DeviceTools(settings)
+
+    orphan_ctrl = settings.download_dir / "dead.iso.aria2"
+    orphan_ctrl.write_bytes(b"ctrl")
+    active_payload = settings.download_dir / "live.iso"
+    active_payload.write_bytes(b"part")
+    (settings.download_dir / "live.iso.aria2").write_bytes(b"ctrl")
+
+    orphans = tools.find_orphans({str(active_payload)})
+    assert [o["name"] for o in orphans["items"]] == ["dead.iso.aria2"]
+
+    (settings.log_dir / "bot.log").write_text(
+        "Token=999:SUPERSECRETTOKEN\nRpc=ARIA2SECRET999\nDev=DEVICETOKEN999\nOK\n",
+        encoding="utf-8",
+    )
+    tailed = tools.tail_log("bot", 10)
+    assert tailed["ok"] is True
+    assert "SUPERSECRETTOKEN" not in tailed["content"]
+    assert "ARIA2SECRET999" not in tailed["content"]
+    assert "DEVICETOKEN999" not in tailed["content"]
+    assert "[REDACTED]" in tailed["content"]
+
+
+def test_scheduler_parse_and_pop_due_jobs(tmp_path: Path) -> None:
+    now = 1_700_000_000.0
+    run_at = parse_schedule_time("30m", now_ts=now)
+    assert run_at == pytest.approx(now + 1800.0)
+
+    store = ScheduleStore(tmp_path / "sched.db")
+    job1 = store.add_job("https://example.com/a.zip", now - 10)
+    job2 = store.add_job("https://example.com/b.zip", now + 600)
+
+    assert len(store.list_jobs()) == 2
+    due = store.pop_due_jobs(now_ts=now)
+    assert [j.job_id for j in due] == [job1.job_id]
+    assert [j.job_id for j in store.list_jobs()] == [job2.job_id]
+    assert store.delete_job(job2.job_id) is True
+    store.close()

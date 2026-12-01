@@ -176,6 +176,46 @@ class DownloadService:
         await self._rpc.purge_download_result()
         await self.safe_save_session()
 
+    async def set_task_speed_limit(self, gid: str, limit: str) -> DownloadTask:
+        """Set per-task max download speed (e.g., '2M', '500K', or '0' for unlimited)."""
+        await self._rpc.change_option(gid, {"max-download-limit": limit})
+        return await self.get_task(gid)
+
+    async def set_global_limits(
+        self,
+        download_limit: str | None = None,
+        upload_limit: str | None = None,
+        max_concurrent: int | None = None,
+    ) -> dict[str, Any]:
+        """Adjust global aria2 bandwidth and concurrency limits on the fly."""
+        opts: dict[str, Any] = {}
+        if download_limit is not None:
+            opts["max-overall-download-limit"] = download_limit
+        if upload_limit is not None:
+            opts["max-overall-upload-limit"] = upload_limit
+        if max_concurrent is not None:
+            opts["max-concurrent-downloads"] = str(max(1, min(16, max_concurrent)))
+        if opts:
+            await self._rpc.change_global_option(opts)
+        return await self._rpc.get_global_option()
+
+    async def move_to_front(self, gid: str) -> int:
+        """Move a queued/waiting download to the front of the aria2 queue."""
+        pos = await self._rpc.change_position(gid, 0, "POS_SET")
+        await self.safe_save_session()
+        return pos
+
+    async def add_mirror_url(self, gid: str, mirror_raw_url: str) -> DownloadTask:
+        """Append an additional mirror URI to an active/paused download."""
+        resolved = await self._resolver.resolve(mirror_raw_url)
+        await self._rpc.change_uri(gid=gid, file_index=1, del_uris=[], add_uris=[resolved.url])
+        await self.safe_save_session()
+        return await self.get_task(gid)
+
+    async def get_task_raw(self, gid: str) -> dict[str, Any]:
+        """Fetch raw aria2 status dictionary for detailed inspection."""
+        return await self._rpc.tell_status(gid)
+
     async def get_task(self, gid: str) -> DownloadTask:
         """Fetch and normalize a single task by GID."""
         raw = await self._rpc.tell_status(gid)

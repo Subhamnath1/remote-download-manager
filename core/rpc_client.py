@@ -199,3 +199,19 @@ class Aria2RPCClient:
     async def shutdown(self) -> str:
         """Gracefully shut down the aria2 daemon (saving session first)."""
         return str(await self.call("aria2.shutdown"))
+
+    async def change_option(self, gid: str, options: dict[str, Any]) -> str:
+        """Update per-download options dynamically (e.g., max-download-limit)."""
+        return str(await self.call("aria2.changeOption", gid, options))
+
+    async def change_global_option(self, options: dict[str, Any]) -> str:
+        """Update global aria2 options dynamically (limits, concurrent count)."""
+        return str(await self.call("aria2.changeGlobalOption", options))
+
+    async def get_global_option(self) -> dict[str, Any]:
+        """Fetch current global aria2 options."""
+        return dict(await self.call("aria2.getGlobalOption"))
+
+    async def change_position(self, gid: str, pos: int, how: str = "POS_SET") -> int:
+        """Move a waiting download in the queue (`POS_SET`, `POS_CUR`, `POS_END`)."""
+        return int(await self.call("aria2.changePosition", gid, pos, how))

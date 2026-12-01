@@ -1,0 +1,598 @@
+"""DeviceAgent: connects local aria2c and device tools to Cloudflare DeviceHub."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import platform
+import shutil
+import signal
+import time
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
+from urllib.parse import urlencode, urlparse, urlunparse
+
+from websockets.asyncio.client import connect as ws_connect
+from websockets.exceptions import WebSocketException
+
+from config.settings import Settings, configure_logging, load_settings
+from core.device_tools import DeviceTools
+from core.download_service import DownloadService
+from core.exceptions import DownloadManagerError, RPCConnectionError
+from core.link_resolver import LinkResolver
+from core.models import DownloadTask, TaskStatus
+from core.rpc_client import Aria2RPCClient
+from core.scheduler import ScheduleStore, parse_schedule_time
+
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class _TrackedState:
+    status: TaskStatus
+    completed_bytes: int
+    last_progress_ts: float
+    stall_notified: bool = False
+    terminal_notified: bool = False
+
+
+def task_to_dto(task: DownloadTask) -> dict[str, Any]:
+    """Serialize a DownloadTask into the Cloudflare Hub JSON protocol."""
+    return {
+        "gid": task.gid,
+        "status": task.status.value,
+        "filename": task.short_name,
+        "total_length": task.total_length,
+        "completed_length": task.completed_length,
+        "download_speed": task.download_speed,
+        "upload_speed": task.upload_speed,
+        "connections": task.connections,
+        "dir_path": task.dir_path,
+        "file_path": task.file_path,
+        "error_code": task.error_code,
+        "error_message": task.error_message,
+    }
+
+
+def build_ws_url(base_ws_url: str, device_id: str) -> str:
+    """Append `device_id` query parameter cleanly to the Worker WebSocket URL."""
+    parsed = urlparse(base_ws_url)
+    sep = "&" if parsed.query else "?"
+    query = (
+        f"{parsed.query}{sep}{urlencode({'device_id': device_id})}"
+        if parsed.query
+        else urlencode({"device_id": device_id})
+    )
+    return urlunparse(parsed._replace(query=query))
+
+
+class DeviceAgent:
+    """Persistent outbound WebSocket worker bridging local aria2c & OS tools to Cloudflare Hub."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        service: DownloadService,
+        tools: DeviceTools | None = None,
+        scheduler: ScheduleStore | None = None,
+    ) -> None:
+        self._settings = settings
+        self._service = service
+        self._tools = tools or DeviceTools(settings)
+        self._scheduler = scheduler or ScheduleStore(settings.state_db_path)
+        self._tracked: dict[str, _TrackedState] = {}
+        self._wake_event = asyncio.Event()
+        self._last_low_disk_alert = 0.0
+        self._last_low_bat_alert = 0.0
+
+    def wake(self) -> None:
+        """Trigger an immediate local poll & heartbeat."""
+        self._wake_event.set()
+
+    async def collect_snapshot(self) -> tuple[dict[str, Any], list[DownloadTask]]:
+        """Collect device storage/aria2 metrics and current tasks."""
+        try:
+            aria2_ver = await self._service.check_health()
+            tasks, stats = await self._service.list_tasks(stopped_limit=25)
+        except RPCConnectionError:
+            aria2_ver = "offline"
+            tasks = []
+            stats = None
+
+        try:
+            usage = shutil.disk_usage(self._settings.download_dir)
+            free_bytes, total_bytes = usage.free, usage.total
+        except OSError:
+            free_bytes, total_bytes = 0, 0
+
+        device_dto = {
+            "device_id": self._settings.device_id,
+            "name": self._settings.device_name,
+            "platform": f"{platform.system()} {platform.machine()}".strip(),
+            "aria2_version": aria2_ver,
+            "free_bytes": free_bytes,
+            "total_bytes": total_bytes,
+            "download_speed": stats.download_speed if stats else 0,
+            "num_active": stats.num_active if stats else 0,
+            "num_waiting": stats.num_waiting if stats else 0,
+            "num_stopped": stats.num_stopped if stats else 0,
+        }
+        return device_dto, tasks
+
+    async def handle_rpc_command(self, cmd: dict[str, Any]) -> dict[str, Any]:
+        """Execute a remote RPC or tool command received from the Cloudflare Hub."""
+        req_id = str(cmd.get("request_id", ""))
+        action = str(cmd.get("action", ""))
+        payload = cmd.get("payload") or {}
+
+        base_resp: dict[str, Any] = {
+            "type": "rpc_result",
+            "request_id": req_id,
+            "device_id": self._settings.device_id,
+            "ok": True,
+        }
+
+        try:
+            if action == "queue_download":
+                task = await self._service.queue_download(
+                    str(payload["url"]),
+                    custom_filename=payload.get("filename"),
+                )
+                self._tracked[task.gid] = _TrackedState(
+                    status=task.status,
+                    completed_bytes=task.completed_length,
+                    last_progress_ts=time.time(),
+                )
+                self.wake()
+                base_resp["task"] = task_to_dto(task)
+
+            elif action == "pause":
+                task = await self._service.pause(str(payload["gid"]))
+                self.wake()
+                base_resp["task"] = task_to_dto(task)
+
+            elif action == "resume":
+                task = await self._service.resume(str(payload["gid"]))
+                self.wake()
+                base_resp["task"] = task_to_dto(task)
+
+            elif action == "cancel":
+                gid = str(payload["gid"])
+                await self._service.cancel(
+                    gid,
+                    delete_partial=bool(payload.get("delete_partial", False)),
+                )
+                self._tracked.pop(gid, None)
+                self.wake()
+
+            elif action == "update_url":
+                res = await self._service.update_source_url(
+                    str(payload["gid"]),
+                    str(payload["url"]),
+                )
+                if not res.replaced_in_place:
+                    self._tracked.pop(res.previous_gid, None)
+                self._tracked[res.task.gid] = _TrackedState(
+                    status=res.task.status,
+                    completed_bytes=res.task.completed_length,
+                    last_progress_ts=time.time(),
+                )
+                self.wake()
+                base_resp["task"] = task_to_dto(res.task)
+                base_resp["previous_gid"] = res.previous_gid
+                base_resp["replaced_in_place"] = res.replaced_in_place
+
+            elif action == "pause_all":
+                await self._service.pause_all()
+                self.wake()
+
+            elif action == "resume_all":
+                await self._service.resume_all()
+                self.wake()
+
+            elif action == "purge_stopped":
+                await self._service.purge_stopped()
+                self.wake()
+
+            elif action == "list_tasks":
+                device_dto, tasks = await self.collect_snapshot()
+                base_resp["device"] = device_dto
+                base_resp["tasks"] = [task_to_dto(t) for t in tasks]
+
+            elif action == "get_status":
+                gid = payload.get("gid")
+                if gid:
+                    task = await self._service.get_task(str(gid))
+                    base_resp["task"] = task_to_dto(task)
+                else:
+                    device_dto, _ = await self.collect_snapshot()
+                    base_resp["device"] = device_dto
+
+            elif action == "exec_tool":
+                tool_name = str(payload.get("tool", ""))
+                tool_args = payload.get("args") or {}
+                base_resp["data"] = await self.execute_tool(tool_name, tool_args)
+
+            else:
+                base_resp["ok"] = False
+                base_resp["error"] = f"Unknown action: {action}"
+
+        except (DownloadManagerError, KeyError, ValueError) as exc:
+            base_resp["ok"] = False
+            base_resp["error"] = str(exc)
+
+        return base_resp
+
+    async def execute_tool(self, tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+        """Dispatch extended Wi-Fi, network, storage, aria2, and device tools uniformly."""
+        handlers: dict[str, Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]] = {
+            "wifi_info": lambda _: self._tools.get_wifi_info(),
+            "wifi_scan": lambda _: self._tools.scan_wifi(),
+            "wifi_connect": lambda a: self._tools.connect_wifi(str(a.get("ssid", "")), a.get("password")),
+            "wifi_toggle": lambda a: self._tools.set_wifi_enabled(bool(a.get("enabled", True))),
+            "speedtest": lambda _: self._tools.run_speedtest(),
+            "ping": lambda a: self._tools.ping_host(str(a.get("host", "1.1.1.1"))),
+            "ip_info": lambda _: self._tools.get_ip_info(),
+            "dns_lookup": lambda a: self._tools.dns_lookup(str(a.get("domain", ""))),
+            "probe_url": lambda a: self._tools.probe_url(str(a.get("url", ""))),
+            "net_stats": lambda _: asyncio.sleep(0, result=self._tools.get_net_stats()),
+            "storage_summary": lambda _: asyncio.sleep(0, result=self._tools.get_storage_summary()),
+            "files_list": lambda a: asyncio.sleep(
+                0,
+                result=self._tools.list_files(
+                    sort_by=str(a.get("sort_by", "size")),
+                    page=int(a.get("page", 0)),
+                    page_size=int(a.get("page_size", 8)),
+                    subdir=str(a.get("subdir", "")),
+                    files_only=bool(a.get("files_only", False)),
+                ),
+            ),
+            "files_largest": lambda a: asyncio.sleep(0, result=self._tools.find_largest_files(int(a.get("limit", 12)))),
+            "files_old": lambda a: asyncio.sleep(0, result=self._tools.find_old_files(int(a.get("days", 7)))),
+            "files_orphans": self._tool_orphans,
+            "files_search": lambda a: asyncio.sleep(0, result=self._tools.search_files(str(a.get("query", "")))),
+            "file_delete": lambda a: asyncio.sleep(0, result=self._tools.delete_file(str(a.get("path", "")))),
+            "file_rename": lambda a: asyncio.sleep(0, result=self._tools.rename_file(str(a.get("path", "")), str(a.get("new_name", "")))),
+            "file_mkdir": lambda a: asyncio.sleep(0, result=self._tools.mkdir_rel(str(a.get("path", "")))),
+            "file_move": lambda a: asyncio.sleep(0, result=self._tools.move_file(str(a.get("src", "")), str(a.get("dest", "")))),
+            "file_hash": lambda a: asyncio.sleep(0, result=self._tools.compute_hashes(str(a.get("path", "")))),
+            "sysinfo": lambda _: asyncio.sleep(0, result=self._tools.get_sysinfo()),
+            "battery": lambda _: self._tools.get_battery_status(),
+            "clip_get": lambda _: self._tools.get_clipboard(),
+            "clip_set": lambda a: self._tools.set_clipboard(str(a.get("text", ""))),
+            "wakelock": lambda a: self._tools.set_wakelock(bool(a.get("enabled", True))),
+            "locate": lambda _: self._tools.locate_device(),
+            "procs": lambda _: self._tools.get_processes(),
+            "logs_tail": lambda a: asyncio.sleep(0, result=self._tools.tail_log(str(a.get("kind", "bot")), int(a.get("lines", 30)))),
+            "ssh_ctrl": lambda a: self._tools.control_ssh(str(a.get("action", "status"))),
+            "aria2_task_limit": self._tool_task_limit,
+            "aria2_global_limits": self._tool_global_limits,
+            "aria2_top": self._tool_top,
+            "aria2_mirror": self._tool_mirror,
+            "aria2_info": self._tool_info,
+            "aria2_save": self._tool_save_session,
+            "schedule_add": self._tool_schedule_add,
+            "schedule_list": lambda _: asyncio.sleep(
+                0,
+                result={"ok": True, "jobs": [{"job_id": j.job_id, "url": j.url, "run_at": j.run_at} for j in self._scheduler.list_jobs()]},
+            ),
+            "schedule_delete": lambda a: asyncio.sleep(
+                0,
+                result={"ok": self._scheduler.delete_job(str(a.get("job_id", ""))), "job_id": str(a.get("job_id", ""))},
+            ),
+        }
+
+        fn = handlers.get(tool_name)
+        if fn is None:
+            return {"ok": False, "error": f"Unknown tool: {tool_name}"}
+        return await fn(args)
+
+    async def _tool_orphans(self, _: dict[str, Any]) -> dict[str, Any]:
+        tasks, _ = await self._service.list_tasks(stopped_limit=50)
+        active_paths = {t.file_path for t in tasks if not t.is_terminal and t.file_path}
+        return self._tools.find_orphans(active_paths)
+
+    async def _tool_task_limit(self, args: dict[str, Any]) -> dict[str, Any]:
+        task = await self._service.set_task_speed_limit(str(args["gid"]), str(args.get("limit", "0")))
+        return {"ok": True, "task": task_to_dto(task)}
+
+    async def _tool_global_limits(self, args: dict[str, Any]) -> dict[str, Any]:
+        opts = await self._service.set_global_limits(
+            download_limit=args.get("download_limit"),
+            upload_limit=args.get("upload_limit"),
+            max_concurrent=int(args["max_concurrent"]) if args.get("max_concurrent") is not None else None,
+        )
+        return {"ok": True, "options": opts}
+
+    async def _tool_top(self, args: dict[str, Any]) -> dict[str, Any]:
+        pos = await self._service.move_to_front(str(args["gid"]))
+        return {"ok": True, "position": pos}
+
+    async def _tool_mirror(self, args: dict[str, Any]) -> dict[str, Any]:
+        task = await self._service.add_mirror_url(str(args["gid"]), str(args["url"]))
+        return {"ok": True, "task": task_to_dto(task)}
+
+    async def _tool_info(self, args: dict[str, Any]) -> dict[str, Any]:
+        raw = await self._service.get_task_raw(str(args["gid"]))
+        return {"ok": True, "raw": raw}
+
+    async def _tool_save_session(self, _: dict[str, Any]) -> dict[str, Any]:
+        await self._service.safe_save_session()
+        return {"ok": True, "message": "aria2 session saved."}
+
+    async def _tool_schedule_add(self, args: dict[str, Any]) -> dict[str, Any]:
+        run_at = parse_schedule_time(str(args.get("when", "")))
+        job = self._scheduler.add_job(str(args["url"]), run_at)
+        return {"ok": True, "job": {"job_id": job.job_id, "url": job.url, "run_at": job.run_at}}
+
+    def detect_task_events(self, tasks: list[DownloadTask], now: float | None = None) -> list[dict[str, Any]]:
+        """Detect newly completed, failed, or stalled downloads since the last poll."""
+        ts = now if now is not None else time.time()
+        events: list[dict[str, Any]] = []
+
+        for task in tasks:
+            prev = self._tracked.get(task.gid)
+            if prev is None:
+                self._tracked[task.gid] = _TrackedState(
+                    status=task.status,
+                    completed_bytes=task.completed_length,
+                    last_progress_ts=ts,
+                    terminal_notified=task.is_terminal,
+                )
+                continue
+
+            if task.completed_length > prev.completed_bytes:
+                prev.last_progress_ts = ts
+                prev.stall_notified = False
+            elif task.status != TaskStatus.ACTIVE and prev.status == TaskStatus.PAUSED:
+                prev.last_progress_ts = ts
+                prev.stall_notified = False
+
+            if (
+                task.status == TaskStatus.ACTIVE
+                and task.download_speed == 0
+                and not prev.stall_notified
+                and (ts - prev.last_progress_ts) >= self._settings.stall_timeout_seconds
+            ):
+                events.append(
+                    {
+                        "type": "task_event",
+                        "device_id": self._settings.device_id,
+                        "event": "stalled",
+                        "task": task_to_dto(task),
+                        "stalled_seconds": int(ts - prev.last_progress_ts),
+                    }
+                )
+                prev.stall_notified = True
+
+            if task.is_terminal and not prev.terminal_notified:
+                if task.status == TaskStatus.COMPLETE:
+                    events.append(
+                        {
+                            "type": "task_event",
+                            "device_id": self._settings.device_id,
+                            "event": "completed",
+                            "task": task_to_dto(task),
+                        }
+                    )
+                elif task.status == TaskStatus.ERROR:
+                    events.append(
+                        {
+                            "type": "task_event",
+                            "device_id": self._settings.device_id,
+                            "event": "failed",
+                            "task": task_to_dto(task),
+                        }
+                    )
+                prev.terminal_notified = True
+
+            prev.status = task.status
+            prev.completed_bytes = task.completed_length
+
+        return events
+
+    async def _process_due_schedules(self, ws: Any) -> None:
+        """Start any due scheduled downloads and notify the hub."""
+        for job in self._scheduler.pop_due_jobs():
+            try:
+                task = await self._service.queue_download(job.url)
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "device_alert",
+                            "device_id": self._settings.device_id,
+                            "level": "info",
+                            "message": f"⏰ Scheduled download started: {task.short_name} (GID {task.gid})",
+                            "task": task_to_dto(task),
+                        }
+                    )
+                )
+            except Exception as exc:
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "device_alert",
+                            "device_id": self._settings.device_id,
+                            "level": "error",
+                            "message": f"⏰ Scheduled download failed ({job.url}): {exc}",
+                        }
+                    )
+                )
+
+    async def _check_health_alerts(self, ws: Any, device_dto: dict[str, Any]) -> None:
+        """Emit throttled low-disk or low-battery warnings."""
+        now = time.time()
+        free_bytes = int(device_dto.get("free_bytes", 0))
+        if 0 < free_bytes < 1_500_000_000 and (now - self._last_low_disk_alert) > 3600:
+            self._last_low_disk_alert = now
+            await ws.send(
+                json.dumps(
+                    {
+                        "type": "device_alert",
+                        "device_id": self._settings.device_id,
+                        "level": "warning",
+                        "message": f"💾 Low storage warning: only {free_bytes / (1024**3):.2f} GB free! Use /largest to clear space.",
+                    }
+                )
+            )
+
+        if (now - self._last_low_bat_alert) > 1800:
+            bat = await self._tools.get_battery_status()
+            if bat.get("ok") and "percentage" in bat:
+                pct = int(bat["percentage"])
+                status = str(bat.get("status", "")).upper()
+                if pct <= 15 and status != "CHARGING":
+                    self._last_low_bat_alert = now
+                    await ws.send(
+                        json.dumps(
+                            {
+                                "type": "device_alert",
+                                "device_id": self._settings.device_id,
+                                "level": "warning",
+                                "message": f"🔋 Low battery warning: {pct}% ({bat.get('status')})",
+                            }
+                        )
+                    )
+
+    async def run_forever(self, stop_event: asyncio.Event) -> None:
+        """Maintain a persistent outbound WebSocket connection with auto-reconnect."""
+        if not self._settings.cloudflare_hub_ws_url or not self._settings.device_auth_token:
+            raise ValueError("CLOUDFLARE_HUB_WS_URL and DEVICE_AUTH_TOKEN must be configured")
+
+        ws_url = build_ws_url(
+            self._settings.cloudflare_hub_ws_url,
+            self._settings.device_id,
+        )
+        headers = {"Authorization": f"Bearer {self._settings.device_auth_token}"}
+
+        backoff = 2
+        while not stop_event.is_set():
+            try:
+                logger.info("Connecting device '%s' to %s", self._settings.device_id, ws_url)
+                async with ws_connect(
+                    ws_url,
+                    additional_headers=headers,
+                    ping_interval=20,
+                    ping_timeout=20,
+                ) as ws:
+                    backoff = 2
+                    device_dto, tasks = await self.collect_snapshot()
+                    await ws.send(
+                        json.dumps(
+                            {
+                                "type": "hello",
+                                "device": device_dto,
+                                "tasks": [task_to_dto(t) for t in tasks],
+                            }
+                        )
+                    )
+                    logger.info("Connected to Cloudflare Hub as '%s'", self._settings.device_id)
+
+                    recv_task = asyncio.create_task(self._recv_loop(ws, stop_event))
+                    hb_task = asyncio.create_task(self._heartbeat_loop(ws, stop_event))
+                    done, pending = await asyncio.wait(
+                        {recv_task, hb_task},
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    for task in pending:
+                        task.cancel()
+                    for task in done:
+                        exc = task.exception()
+                        if exc and not isinstance(exc, asyncio.CancelledError):
+                            raise exc
+            except (WebSocketException, OSError) as exc:
+                if stop_event.is_set():
+                    break
+                logger.warning("Hub connection dropped (%s). Reconnecting in %ds...", exc, backoff)
+                await asyncio.sleep(backoff)
+                backoff = min(30, backoff * 2)
+            except Exception:
+                if stop_event.is_set():
+                    break
+                logger.exception("Unexpected agent error; reconnecting in %ds", backoff)
+                await asyncio.sleep(backoff)
+                backoff = min(30, backoff * 2)
+
+    async def _recv_loop(self, ws: Any, stop_event: asyncio.Event) -> None:
+        while not stop_event.is_set():
+            raw = await ws.recv()
+            msg = json.loads(raw)
+            if msg.get("type") == "rpc":
+                resp = await self.handle_rpc_command(msg)
+                await ws.send(json.dumps(resp))
+
+    async def _heartbeat_loop(self, ws: Any, stop_event: asyncio.Event) -> None:
+        while not stop_event.is_set():
+            await self._process_due_schedules(ws)
+            device_dto, tasks = await self.collect_snapshot()
+            for evt in self.detect_task_events(tasks):
+                await ws.send(json.dumps(evt))
+            await self._check_health_alerts(ws, device_dto)
+
+            await ws.send(
+                json.dumps(
+                    {
+                        "type": "heartbeat",
+                        "device": device_dto,
+                        "tasks": [task_to_dto(t) for t in tasks],
+                    }
+                )
+            )
+            has_active = any(t.status in {TaskStatus.ACTIVE, TaskStatus.WAITING} for t in tasks)
+            interval = (
+                self._settings.poll_interval_active
+                if has_active
+                else self._settings.poll_interval_idle
+            )
+            await self._wait_next(stop_event, interval)
+
+    async def _wait_next(self, stop_event: asyncio.Event, timeout: float) -> None:
+        self._wake_event.clear()
+        stop_t = asyncio.create_task(stop_event.wait())
+        wake_t = asyncio.create_task(self._wake_event.wait())
+        try:
+            await asyncio.wait({stop_t, wake_t}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for t in (stop_t, wake_t):
+                if not t.done():
+                    t.cancel()
+
+
+async def _run_agent_async(settings: Settings) -> int:
+    settings.ensure_directories()
+    rpc = Aria2RPCClient(settings.aria2_rpc_url, settings.aria2_rpc_secret)
+    service = DownloadService(rpc=rpc, download_dir=settings.download_dir, link_resolver=LinkResolver())
+    tools = DeviceTools(settings)
+    scheduler = ScheduleStore(settings.state_db_path)
+    agent = DeviceAgent(settings=settings, service=service, tools=tools, scheduler=scheduler)
+    stop_event = asyncio.Event()
+
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop_event.set)
+        except NotImplementedError:
+            pass
+
+    try:
+        await agent.run_forever(stop_event)
+    finally:
+        await service.safe_save_session()
+        await rpc.aclose()
+        scheduler.close()
+    return 0
+
+
+def run_agent(settings: Settings | None = None) -> int:
+    """Entrypoint for running the outbound multi-device agent."""
+    cfg = settings or load_settings()
+    configure_logging(cfg.log_dir, level=cfg.log_level)
+    logger.info(
+        "Starting DeviceAgent '%s' (%s) -> %s",
+        cfg.device_id,
+        cfg.device_name,
+        cfg.cloudflare_hub_ws_url,
+    )
+    return asyncio.run(_run_agent_async(cfg))

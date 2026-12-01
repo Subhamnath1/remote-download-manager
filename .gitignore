@@ -16,3 +16,9 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+
+# Node / Cloudflare Worker artifacts
+cloudflare-worker/node_modules/
+cloudflare-worker/dist-test/
+cloudflare-worker/.wrangler/
+cloudflare-worker/.dev.vars

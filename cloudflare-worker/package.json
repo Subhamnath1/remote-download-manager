@@ -1,0 +1,19 @@
+{
+  "name": "rdm-cloudflare-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node ./node_modules/wrangler/bin/wrangler.js dev",
+    "deploy": "node ./node_modules/wrangler/bin/wrangler.js deploy",
+    "types": "node ./node_modules/wrangler/bin/wrangler.js types",
+    "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit",
+    "build": "node ./node_modules/typescript/bin/tsc --noEmit",
+    "test": "node ./node_modules/typescript/bin/tsc -p tsconfig.test.json && node --test dist-test/tests/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.3",
+    "wrangler": "^4.0.0"
+  }
+}

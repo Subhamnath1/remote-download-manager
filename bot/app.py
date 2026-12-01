@@ -6,13 +6,14 @@ import asyncio
 import logging
 from dataclasses import dataclass
 
-from telegram import Update
+from telegram import BotCommand, MenuButtonCommands, Update
 from telegram.ext import Application, TypeHandler
 
 from bot.handlers import (
     register_callback_handlers,
     register_command_handlers,
     register_link_handlers,
+    register_tool_handlers,
 )
 from bot.middleware import make_auth_middleware
 from bot.ui.renderer import TelegramNotificationSink
@@ -56,8 +57,34 @@ async def _wait_for_aria2(service: DownloadService, attempts: int = 10) -> str |
 
 
 async def _post_init(application: Application) -> None:
-    """Start background poller and verify aria2c connectivity after bot init."""
+    """Start background poller, register command menu button, and verify aria2c."""
     ctx: BotContext = application.bot_data["ctx"]
+    try:
+        await application.bot.set_my_commands(
+            [
+                BotCommand("start", "Welcome & overview"),
+                BotCommand("status", "Engine speed & storage free"),
+                BotCommand("list", "Active & paused download cards"),
+                BotCommand("wifi", "Current Wi-Fi signal & SSID"),
+                BotCommand("wifiscan", "Scan nearby Wi-Fi networks"),
+                BotCommand("speedtest", "Run live download/upload speedtest"),
+                BotCommand("ip", "Public IP, LAN IPs & SSH status"),
+                BotCommand("probe", "Check link size & resume support"),
+                BotCommand("storage", "Disk usage & download folder"),
+                BotCommand("largest", "Find largest files to delete"),
+                BotCommand("sysinfo", "CPU load, RAM & uptime"),
+                BotCommand("battery", "Battery %, temp & charging state"),
+                BotCommand("logs", "Tail bot/aria2 logs"),
+                BotCommand("pauseall", "Pause all downloads"),
+                BotCommand("resumeall", "Resume all paused downloads"),
+                BotCommand("clean", "Purge stopped history"),
+                BotCommand("update", "Pull git updates & restart"),
+            ]
+        )
+        await application.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
+    except Exception as exc:
+        logger.warning("Failed to register Telegram command menu: %s", exc)
+
     version = await _wait_for_aria2(ctx.service)
     if version:
         logger.info("Connected to aria2c v%s at %s", version, ctx.settings.aria2_rpc_url)
@@ -141,6 +168,7 @@ def build_application(settings: Settings) -> Application:
         group=-1,
     )
     register_command_handlers(application)
+    register_tool_handlers(application)
     register_callback_handlers(application)
     register_link_handlers(application)
 
