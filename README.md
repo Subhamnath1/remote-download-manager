@@ -649,3 +649,47 @@ cd cloudflare-worker
 npm run typecheck
 npm test
 ```
+
+---
+
+## 🤖 Need Additional Assistance? Ask an AI with Full Repo Context
+
+Stuck on a setup step, customizing a feature, or debugging on a new device? Open your preferred AI assistant below—**ChatGPT, Claude, and Perplexity** open with the full repository URL, architecture, and key file paths already pre-filled in the prompt:
+
+<div align="center">
+
+[![Ask ChatGPT](https://img.shields.io/badge/Ask_ChatGPT-Pre--Filled_Context-10A37F?style=for-the-badge&logo=openai&logoColor=white)](https://chatgpt.com/?q=I%20need%20help%20with%20the%20Remote%20Download%20Manager%20project%3A%20https%3A%2F%2Fgithub.com%2FSubhamnath1%2Fremote-download-manager%0A%0AArchitecture%20summary%3A%0A-%20Cloud%20Hub%20%28Node%2FTypeScript%20on%20Cloudflare%20Workers%20%2B%20SQLite%20Durable%20Object%20DeviceHub%29%3A%20cloudflare-worker%2Fsrc%2Findex.ts%2C%20cloudflare-worker%2Fsrc%2Fhub.ts%2C%20cloudflare-worker%2Fsrc%2Fcommands_catalog.ts%2C%20cloudflare-worker%2Fwrangler.jsonc%2C%20cloudflare-worker%2Fdeploy_hub.ps1%0A-%20Device%20Agent%20%26%20Core%20Engine%20%28Python%203.10%2B%20%2B%20aria2c%20JSON-RPC%29%3A%20main.py%2C%20agent%2Fclient.py%2C%20core%2Frpc_client.py%2C%20core%2Fdownload_service.py%2C%20core%2Flink_resolver.py%2C%20core%2Fdevice_tools.py%2C%20core%2Fscheduler.py%2C%20config%2Fsettings.py%0A-%20Local%20Bot%20Fallback%3A%20bot%2Fapp.py%2C%20bot%2Fhandlers%2F%0A-%20Termux%2024%2F7%20Scripts%3A%20scripts%2Fsetup_termux.sh%2C%20scripts%2Fstart_all.sh%2C%20scripts%2Finstall_24x7.sh%2C%20scripts%2Fupdate.sh%2C%20update_phone.ps1%0A%0ARead%20the%20repo%20README%20and%20relevant%20files%20above%20first%2C%20confirm%20you%20understand%20the%20setup%2C%20and%20ask%20me%20what%20issue%2C%20setup%20step%2C%20or%20new%20feature%20I%20want%20help%20with.)
+[![Ask Claude](https://img.shields.io/badge/Ask_Claude-Pre--Filled_Context-D97757?style=for-the-badge&logo=anthropic&logoColor=white)](https://claude.ai/new?q=I%20need%20help%20with%20the%20Remote%20Download%20Manager%20project%3A%20https%3A%2F%2Fgithub.com%2FSubhamnath1%2Fremote-download-manager%0A%0AArchitecture%20summary%3A%0A-%20Cloud%20Hub%20%28Node%2FTypeScript%20on%20Cloudflare%20Workers%20%2B%20SQLite%20Durable%20Object%20DeviceHub%29%3A%20cloudflare-worker%2Fsrc%2Findex.ts%2C%20cloudflare-worker%2Fsrc%2Fhub.ts%2C%20cloudflare-worker%2Fsrc%2Fcommands_catalog.ts%2C%20cloudflare-worker%2Fwrangler.jsonc%2C%20cloudflare-worker%2Fdeploy_hub.ps1%0A-%20Device%20Agent%20%26%20Core%20Engine%20%28Python%203.10%2B%20%2B%20aria2c%20JSON-RPC%29%3A%20main.py%2C%20agent%2Fclient.py%2C%20core%2Frpc_client.py%2C%20core%2Fdownload_service.py%2C%20core%2Flink_resolver.py%2C%20core%2Fdevice_tools.py%2C%20core%2Fscheduler.py%2C%20config%2Fsettings.py%0A-%20Local%20Bot%20Fallback%3A%20bot%2Fapp.py%2C%20bot%2Fhandlers%2F%0A-%20Termux%2024%2F7%20Scripts%3A%20scripts%2Fsetup_termux.sh%2C%20scripts%2Fstart_all.sh%2C%20scripts%2Finstall_24x7.sh%2C%20scripts%2Fupdate.sh%2C%20update_phone.ps1%0A%0ARead%20the%20repo%20README%20and%20relevant%20files%20above%20first%2C%20confirm%20you%20understand%20the%20setup%2C%20and%20ask%20me%20what%20issue%2C%20setup%20step%2C%20or%20new%20feature%20I%20want%20help%20with.)
+[![Ask Perplexity](https://img.shields.io/badge/Ask_Perplexity-Pre--Filled_Context-20808D?style=for-the-badge&logo=perplexity&logoColor=white)](https://www.perplexity.ai/search?q=I%20need%20help%20with%20the%20Remote%20Download%20Manager%20project%3A%20https%3A%2F%2Fgithub.com%2FSubhamnath1%2Fremote-download-manager%0A%0AArchitecture%20summary%3A%0A-%20Cloud%20Hub%20%28Node%2FTypeScript%20on%20Cloudflare%20Workers%20%2B%20SQLite%20Durable%20Object%20DeviceHub%29%3A%20cloudflare-worker%2Fsrc%2Findex.ts%2C%20cloudflare-worker%2Fsrc%2Fhub.ts%2C%20cloudflare-worker%2Fsrc%2Fcommands_catalog.ts%2C%20cloudflare-worker%2Fwrangler.jsonc%2C%20cloudflare-worker%2Fdeploy_hub.ps1%0A-%20Device%20Agent%20%26%20Core%20Engine%20%28Python%203.10%2B%20%2B%20aria2c%20JSON-RPC%29%3A%20main.py%2C%20agent%2Fclient.py%2C%20core%2Frpc_client.py%2C%20core%2Fdownload_service.py%2C%20core%2Flink_resolver.py%2C%20core%2Fdevice_tools.py%2C%20core%2Fscheduler.py%2C%20config%2Fsettings.py%0A-%20Local%20Bot%20Fallback%3A%20bot%2Fapp.py%2C%20bot%2Fhandlers%2F%0A-%20Termux%2024%2F7%20Scripts%3A%20scripts%2Fsetup_termux.sh%2C%20scripts%2Fstart_all.sh%2C%20scripts%2Finstall_24x7.sh%2C%20scripts%2Fupdate.sh%2C%20update_phone.ps1%0A%0ARead%20the%20repo%20README%20and%20relevant%20files%20above%20first%2C%20confirm%20you%20understand%20the%20setup%2C%20and%20ask%20me%20what%20issue%2C%20setup%20step%2C%20or%20new%20feature%20I%20want%20help%20with.)
+
+[![Open Gemini](https://img.shields.io/badge/Open_Gemini-Paste_Prompt_Below-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white)](https://gemini.google.com/app)
+[![Open DeepSeek](https://img.shields.io/badge/Open_DeepSeek-Paste_Prompt_Below-4D6BFE?style=for-the-badge)](https://chat.deepseek.com/)
+[![Open MiniMax](https://img.shields.io/badge/Open_MiniMax-Paste_Prompt_Below-7C3AED?style=for-the-badge)](https://chat.minimax.io/)
+
+</div>
+
+*(Note: Google Gemini, DeepSeek, and MiniMax web apps do not support `?q=` URL pre-fill natively. Click the **Copy** icon on the context box below and paste it straight into the chat.)*
+
+```text
+I need help with the Remote Download Manager project: https://github.com/Subhamnath1/remote-download-manager
+
+Key raw files for context:
+- README: https://raw.githubusercontent.com/Subhamnath1/remote-download-manager/main/README.md
+- Cloud Hub (Cloudflare Workers + SQLite Durable Object):
+  - https://raw.githubusercontent.com/Subhamnath1/remote-download-manager/main/cloudflare-worker/src/index.ts
+  - https://raw.githubusercontent.com/Subhamnath1/remote-download-manager/main/cloudflare-worker/src/hub.ts
+  - https://raw.githubusercontent.com/Subhamnath1/remote-download-manager/main/cloudflare-worker/src/commands_catalog.ts
+  - https://raw.githubusercontent.com/Subhamnath1/remote-download-manager/main/cloudflare-worker/wrangler.jsonc
+- Device Agent & Core Engine (Python 3.10+ + aria2c JSON-RPC):
+  - https://raw.githubusercontent.com/Subhamnath1/remote-download-manager/main/main.py
+  - https://raw.githubusercontent.com/Subhamnath1/remote-download-manager/main/agent/client.py
+  - https://raw.githubusercontent.com/Subhamnath1/remote-download-manager/main/core/download_service.py
+  - https://raw.githubusercontent.com/Subhamnath1/remote-download-manager/main/core/device_tools.py
+  - https://raw.githubusercontent.com/Subhamnath1/remote-download-manager/main/config/settings.py
+- Termux 24/7 Lifecycle Scripts:
+  - https://raw.githubusercontent.com/Subhamnath1/remote-download-manager/main/scripts/start_all.sh
+  - https://raw.githubusercontent.com/Subhamnath1/remote-download-manager/main/scripts/install_24x7.sh
+
+Read the repository context above first, confirm you understand the multi-device Cloudflare Workers + Termux aria2c setup, and ask me what issue, setup step, or feature I need help with.
+```
+
