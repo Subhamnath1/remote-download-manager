@@ -42,6 +42,7 @@ export const BOT_COMMANDS: TelegramBotCommand[] = [
   { command: "clipset", description: "📝 Write text to remote clipboard" },
   { command: "wakelock", description: "🔒 Toggle Termux wake-lock (on/off)" },
   { command: "locate", description: "📍 Vibrate & flash remote phone" },
+  { command: "screenshot", description: "📸 Capture live screen of remote device" },
   { command: "procs", description: "⚙ Running aria2c/agent/sshd PIDs" },
   { command: "logs", description: "🧾 Tail bot/aria2/supervisor logs" },
   { command: "ssh", description: "🔑 Control Termux sshd (start/stop/status)" },
@@ -150,6 +151,10 @@ export function renderControlCenter(
             { text: "📍 Locate Phone", callback_data: `x|${target}|locate` },
           ],
           [
+            { text: "📸 Screenshot", callback_data: `x|${target}|screenshot` },
+            { text: "⚙ Processes", callback_data: `x|${target}|procs` },
+          ],
+          [
             { text: "🔒 WakeLock ON", callback_data: `x|${target}|wakelock_on` },
             { text: "🔓 WakeLock OFF", callback_data: `x|${target}|wakelock_off` },
           ],
@@ -158,8 +163,8 @@ export function renderControlCenter(
             { text: "🛑 Stop SSH", callback_data: `x|${target}|ssh_stop` },
           ],
           [
-            { text: "⚙ Processes", callback_data: `x|${target}|procs` },
             { text: "🧾 Bot Logs", callback_data: `x|${target}|logs_bot` },
+            { text: "🧾 Aria2 Logs", callback_data: `x|${target}|logs_aria2` },
           ],
           [{ text: "⬅ Main Menu", callback_data: "m|main" }],
         ],

@@ -786,3 +786,83 @@ class DeviceTools:
                 return {"ok": True, "message": "sshd stopped."}
             return {"ok": False, "error": "pkill unavailable."}
         return {"ok": False, "error": f"Unknown ssh action: {action}"}
+
+    async def capture_screenshot(self, output_path: Path | None = None) -> dict[str, Any]:
+        """Capture the current device screen to a PNG file across Android/Linux/Windows."""
+        target = output_path or (self._settings.log_dir / f"screen_{int(time.time())}.png")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        system = platform.system().lower()
+
+        if system == "windows":
+            ps_script = (
+                "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "
+                "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
+                "$bmp=New-Object System.Drawing.Bitmap($b.Width,$b.Height); "
+                "$g=[System.Drawing.Graphics]::FromImage($bmp); "
+                "$g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); "
+                f"$bmp.Save('{str(target).replace(chr(39), chr(39)*2)}',[System.Drawing.Imaging.ImageFormat]::Png); "
+                "$g.Dispose(); $bmp.Dispose()"
+            )
+            rc, _, err = await self._run_proc("powershell", "-NoProfile", "-Command", ps_script, timeout=12.0)
+            if rc == 0 and target.exists() and target.stat().st_size > 0:
+                return {"ok": True, "path": str(target), "size": target.stat().st_size, "backend": "windows-dotnet"}
+            return {"ok": False, "error": err or "Windows screenshot failed."}
+
+        # Android / Termux: direct screencap, su screencap, or local ADB Wireless Debugging
+        errors: list[str] = []
+        if shutil.which("screencap"):
+            rc, _, err = await self._run_proc("screencap", "-p", str(target), timeout=10.0)
+            if rc == 0 and target.exists() and target.stat().st_size > 0:
+                return {"ok": True, "path": str(target), "size": target.stat().st_size, "backend": "screencap"}
+            if err:
+                errors.append(f"screencap: {err}")
+
+        if shutil.which("su"):
+            rc, _, err = await self._run_proc("su", "-c", f"screencap -p '{target}'", timeout=10.0)
+            if rc == 0 and target.exists() and target.stat().st_size > 0:
+                return {"ok": True, "path": str(target), "size": target.stat().st_size, "backend": "su-screencap"}
+            if err:
+                errors.append(f"su: {err}")
+
+        if shutil.which("adb"):
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    "adb",
+                    "exec-out",
+                    "screencap",
+                    "-p",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=12.0)
+                if proc.returncode == 0 and stdout_b.startswith(b"\x89PNG"):
+                    target.write_bytes(stdout_b)
+                    return {"ok": True, "path": str(target), "size": len(stdout_b), "backend": "adb"}
+                err_txt = stderr_b.decode("utf-8", errors="replace").strip()
+                if err_txt:
+                    errors.append(f"adb: {err_txt}")
+            except (FileNotFoundError, asyncio.TimeoutError) as exc:
+                errors.append(f"adb: {exc}")
+
+        # Linux desktop fallbacks
+        for tool_args in (
+            ("grim", str(target)),
+            ("scrot", str(target)),
+            ("import", "-window", "root", str(target)),
+        ):
+            if shutil.which(tool_args[0]):
+                rc, _, err = await self._run_proc(*tool_args, timeout=10.0)
+                if rc == 0 and target.exists() and target.stat().st_size > 0:
+                    return {"ok": True, "path": str(target), "size": target.stat().st_size, "backend": tool_args[0]}
+                if err:
+                    errors.append(f"{tool_args[0]}: {err}")
+
+        detail = " | ".join(errors) if errors else "No screenshot backend available."
+        return {
+            "ok": False,
+            "error": (
+                f"{detail}\n"
+                "On unrooted Android, install `pkg install android-tools` and pair Wireless Debugging once "
+                "(`adb pair localhost:<port>` then `adb connect localhost:<port>`), or grant root `su`."
+            ),
+        }

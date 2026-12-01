@@ -120,6 +120,34 @@ export class TelegramClient {
     });
   }
 
+  async sendPhoto(
+    chatId: number,
+    photo: Blob,
+    filename: string,
+    caption?: string,
+  ): Promise<{ ok: boolean; description?: string }> {
+    const form = new FormData();
+    form.append("chat_id", String(chatId));
+    form.append("photo", photo, filename);
+    if (caption) {
+      form.append("caption", caption.slice(0, 1000));
+    }
+    const resp = await fetch(`${this.baseUrl}/sendPhoto`, { method: "POST", body: form });
+    const json = (await resp.json()) as { ok: boolean; description?: string };
+    if (json.ok) return { ok: true };
+
+    // Fallback to sendDocument for ultra-tall screenshots rejected by Telegram photo dimensions
+    const docForm = new FormData();
+    docForm.append("chat_id", String(chatId));
+    docForm.append("document", photo, filename);
+    if (caption) {
+      docForm.append("caption", caption.slice(0, 1000));
+    }
+    const docResp = await fetch(`${this.baseUrl}/sendDocument`, { method: "POST", body: docForm });
+    const docJson = (await docResp.json()) as { ok: boolean; description?: string };
+    return { ok: docJson.ok, description: docJson.description ?? json.description };
+  }
+
   async downloadTextFile(fileId: string): Promise<string | null> {
     const info = await this.call<{ file_path?: string }>("getFile", { file_id: fileId });
     if (!info.ok || !info.result?.file_path) return null;

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from telegram import Update
@@ -137,6 +138,26 @@ async def cmd_logs(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
 
 
+async def cmd_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.effective_message:
+        return
+    status = await update.effective_message.reply_text("📸 Capturing screenshot...")
+    d = await _tools(context).capture_screenshot()
+    if not d.get("ok"):
+        await status.edit_text(
+            f"❌ <b>Screenshot Failed</b>\n<code>{html.escape(str(d.get('error', 'Unknown')))}</code>",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+    img_path = Path(str(d["path"]))
+    try:
+        with img_path.open("rb") as fh:
+            await update.effective_message.reply_photo(photo=fh, caption=f"📸 Backend: {d.get('backend')}")
+        await status.delete()
+    finally:
+        img_path.unlink(missing_ok=True)
+
+
 def register_tool_handlers(app: Application) -> None:
     """Register device, Wi-Fi, network, and storage commands on the local bot."""
     app.add_handler(CommandHandler("wifi", cmd_wifi))
@@ -148,4 +169,5 @@ def register_tool_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("largest", cmd_largest))
     app.add_handler(CommandHandler("sysinfo", cmd_sysinfo))
     app.add_handler(CommandHandler("battery", cmd_battery))
+    app.add_handler(CommandHandler("screenshot", cmd_screenshot))
     app.add_handler(CommandHandler("logs", cmd_logs))

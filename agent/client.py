@@ -10,9 +10,11 @@ import shutil
 import signal
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import urlencode, urlparse, urlunparse
 
+import httpx
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import WebSocketException
 
@@ -66,6 +68,13 @@ def build_ws_url(base_ws_url: str, device_id: str) -> str:
         else urlencode({"device_id": device_id})
     )
     return urlunparse(parsed._replace(query=query))
+
+
+def build_photo_upload_url(base_ws_url: str) -> str:
+    """Derive the HTTPS photo-upload endpoint from `CLOUDFLARE_HUB_WS_URL`."""
+    parsed = urlparse(base_ws_url)
+    scheme = "https" if parsed.scheme == "wss" else "http"
+    return urlunparse((scheme, parsed.netloc, "/api/device/upload-photo", "", "", ""))
 
 
 class DeviceAgent:
@@ -267,6 +276,7 @@ class DeviceAgent:
             "procs": lambda _: self._tools.get_processes(),
             "logs_tail": lambda a: asyncio.sleep(0, result=self._tools.tail_log(str(a.get("kind", "bot")), int(a.get("lines", 30)))),
             "ssh_ctrl": lambda a: self._tools.control_ssh(str(a.get("action", "status"))),
+            "screenshot": self._tool_screenshot,
             "aria2_task_limit": self._tool_task_limit,
             "aria2_global_limits": self._tool_global_limits,
             "aria2_top": self._tool_top,
@@ -321,6 +331,37 @@ class DeviceAgent:
     async def _tool_save_session(self, _: dict[str, Any]) -> dict[str, Any]:
         await self._service.safe_save_session()
         return {"ok": True, "message": "aria2 session saved."}
+
+    async def _tool_screenshot(self, args: dict[str, Any]) -> dict[str, Any]:
+        res = await self._tools.capture_screenshot()
+        if not res.get("ok"):
+            return res
+
+        img_path = Path(str(res["path"]))
+        try:
+            if not self._settings.cloudflare_hub_ws_url or not self._settings.device_auth_token:
+                return {"ok": False, "error": "Cloudflare upload URL not configured."}
+
+            upload_url = build_photo_upload_url(self._settings.cloudflare_hub_ws_url)
+            chat_id = str(args.get("chat_id", ""))
+            caption = f"📸 {self._settings.device_name} ({self._settings.device_id}) [{res.get('backend')}]"
+            image_bytes = img_path.read_bytes()
+
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.post(
+                    upload_url,
+                    headers={"Authorization": f"Bearer {self._settings.device_auth_token}"},
+                    data={"chat_id": chat_id, "caption": caption},
+                    files={"photo": (img_path.name, image_bytes, "image/png")},
+                )
+            if resp.status_code >= 400:
+                return {"ok": False, "error": f"Upload failed HTTP {resp.status_code}: {resp.text[:200]}"}
+            return {"ok": True, "uploaded": True, "backend": res.get("backend"), "size": len(image_bytes)}
+        finally:
+            try:
+                img_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     async def _tool_schedule_add(self, args: dict[str, Any]) -> dict[str, Any]:
         run_at = parse_schedule_time(str(args.get("when", "")))

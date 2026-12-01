@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from agent.client import DeviceAgent, build_ws_url
+from agent.client import DeviceAgent, build_photo_upload_url, build_ws_url
 from config.settings import load_settings
 from core.download_service import UpdateLinkResult
 from core.models import DownloadTask, GlobalStats, TaskStatus
@@ -83,6 +83,7 @@ def test_cloud_agent_settings_without_telegram_token(tmp_path: Path, monkeypatch
     assert cfg.is_cloud_agent_mode is True
     assert cfg.device_id == "redmi-note-12"
     assert build_ws_url(cfg.cloudflare_hub_ws_url or "", cfg.device_id).endswith("device_id=redmi-note-12")
+    assert build_photo_upload_url(cfg.cloudflare_hub_ws_url or "") == "https://hub.example.workers.dev/api/device/upload-photo"
 
 
 async def test_agent_rpc_and_event_detection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -595,7 +595,7 @@ export class DeviceHub extends DurableObject<Env> {
           "<b>Downloads:</b> /menu, /devices, /status, /list, /add <code>url | name</code>, /pauseall, /resumeall, /clean, /history, /limit <code>gid 2M</code>, /speedlimit <code>5M</code>, /maxdl <code>3</code>, /top <code>gid</code>, /mirror <code>gid url</code>, /info <code>gid</code>, /savesession\n\n" +
           "<b>Wi-Fi &amp; Network:</b> /wifi, /wifiscan, /wificonnect <code>ssid [pw]</code>, /wifion, /wifioff, /speedtest, /ping <code>[host]</code>, /ip, /dns <code>domain</code>, /probe <code>url</code>, /netstats\n\n" +
           "<b>Storage Sorter:</b> /storage, /files <code>[size|date|name]</code>, /largest, /oldfiles <code>[days]</code>, /orphans, /find <code>query</code>, /del <code>file</code>, /rename <code>old | new</code>, /mkdir <code>dir</code>, /move <code>file | dir</code>, /hash <code>file</code>\n\n" +
-          "<b>Device &amp; Power:</b> /sysinfo, /battery, /clipget, /clipset <code>text</code>, /wakelock <code>on|off</code>, /locate, /procs, /logs <code>[bot|aria2|supervisor]</code>, /ssh <code>start|stop|status</code>\n\n" +
+          "<b>Device &amp; Power:</b> /sysinfo, /battery, /screenshot, /clipget, /clipset <code>text</code>, /wakelock <code>on|off</code>, /locate, /procs, /logs <code>[bot|aria2|supervisor]</code>, /ssh <code>start|stop|status</code>\n\n" +
           "<b>Scheduler &amp; Admin:</b> /schedule <code>23:30 url</code>, /schedules, /unschedule <code>id</code>, /audit, /setcommands, /cancel_prompt",
       );
       return;
@@ -1097,6 +1097,28 @@ export class DeviceHub extends DurableObject<Env> {
         msg.chat.id,
         d.ok ? `📍 Triggered on <code>${escapeHtml(devId)}</code>: ${escapeHtml(String(d.actions))}` : `❌ ${escapeHtml(String(d.error))}`,
       );
+      return;
+    }
+
+    if (cmd === "/screenshot") {
+      const status = await this.telegram.sendMessage(
+        msg.chat.id,
+        `📸 Capturing screen on 📱 <code>${escapeHtml(devId)}</code>...`,
+      );
+      const d = await this.runTool(devId, "screenshot", { chat_id: msg.chat.id }, 35000);
+      if (d.ok) {
+        if (status) {
+          await this.telegram.editMessageText(
+            msg.chat.id,
+            status.message_id,
+            `✅ Screenshot captured from 📱 <code>${escapeHtml(devId)}</code> (${formatBytes(Number(d.size || 0))}, ${escapeHtml(String(d.backend || "ok"))}).`,
+          );
+        }
+      } else {
+        const errText = `❌ <b>Screenshot Failed</b> (📱 <code>${escapeHtml(devId)}</code>)\n<code>${escapeHtml(String(d.error || "Unknown error"))}</code>`;
+        if (status) await this.telegram.editMessageText(msg.chat.id, status.message_id, errText);
+        else await this.telegram.sendMessage(msg.chat.id, errText);
+      }
       return;
     }
 
@@ -1638,6 +1660,7 @@ export class DeviceHub extends DurableObject<Env> {
       battery: ["/battery", ""],
       clip_get: ["/clipget", ""],
       locate: ["/locate", ""],
+      screenshot: ["/screenshot", ""],
       wakelock_on: ["/wakelock", "on"],
       wakelock_off: ["/wakelock", "off"],
       ssh_start: ["/ssh", "start"],

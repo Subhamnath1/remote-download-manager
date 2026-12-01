@@ -135,3 +135,29 @@ async def test_wifi_info_falls_back_when_termux_api_times_out(tmp_path: Path, mo
     assert res["backend"] == "ip+proc"
     assert res["ip"] == "10.128.23.206"
 
+
+async def test_capture_screenshot_screencap_and_guidance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = _make_settings(tmp_path)
+    tools = DeviceTools(settings)
+
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/screencap" if name == "screencap" else None)
+
+    async def fake_ok(*args: str, timeout: float = 10.0):
+        Path(args[2]).write_bytes(b"\x89PNG\r\n\x1a\nFAKEPNG")
+        return 0, "", ""
+
+    monkeypatch.setattr(tools, "_run_proc", fake_ok)
+    ok_res = await tools.capture_screenshot(tmp_path / "shot.png")
+    assert ok_res["ok"] is True
+    assert ok_res["backend"] == "screencap"
+
+    async def fake_denied(*args: str, timeout: float = 10.0):
+        return 1, "", "Permission denied"
+
+    monkeypatch.setattr(tools, "_run_proc", fake_denied)
+    fail_res = await tools.capture_screenshot(tmp_path / "shot2.png")
+    assert fail_res["ok"] is False
+    assert "android-tools" in fail_res["error"]
+
+

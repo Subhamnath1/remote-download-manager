@@ -111,6 +111,10 @@ test("BOT_COMMANDS menu entries and Control Center tabs are valid", () => {
   const wifiMenu = renderControlCenter("wifi", "phone-1", 1);
   assert.match(wifiMenu.text, /Wi-Fi/);
   assert.equal(wifiMenu.keyboard.inline_keyboard[0][0].callback_data, "x|phone-1|wifi_info");
+
+  assert.ok(BOT_COMMANDS.some((c) => c.command === "screenshot"));
+  const devMenu = renderControlCenter("dev", "phone-1", 1);
+  assert.equal(devMenu.keyboard.inline_keyboard[2][0].callback_data, "x|phone-1|screenshot");
 });
 
 test("formatStorageBrowser and formatWifiScan build compact callbacks", () => {

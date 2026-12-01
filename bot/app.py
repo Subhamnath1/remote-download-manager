@@ -74,6 +74,7 @@ async def _post_init(application: Application) -> None:
                 BotCommand("largest", "Find largest files to delete"),
                 BotCommand("sysinfo", "CPU load, RAM & uptime"),
                 BotCommand("battery", "Battery %, temp & charging state"),
+                BotCommand("screenshot", "Capture live screen of device"),
                 BotCommand("logs", "Tail bot/aria2 logs"),
                 BotCommand("pauseall", "Pause all downloads"),
                 BotCommand("resumeall", "Resume all paused downloads"),
