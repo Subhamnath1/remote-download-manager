@@ -8,10 +8,20 @@ BOT_PID_FILE="$PID_DIR/bot.pid"
 ARIA2_PID_FILE="$PID_DIR/aria2.pid"
 
 if [ -f "$PROJECT_DIR/.env" ]; then
-    set -a
-    # shellcheck disable=SC1091
-    source "$PROJECT_DIR/.env"
-    set +a
+    while IFS= read -r line; do
+        line="${line%$'\r'}"
+        case "$line" in
+            ''|\#*) continue ;;
+        esac
+        if [[ "$line" == *=* ]]; then
+            key="${line%%=*}"
+            val="${line#*=}"
+            key="${key//[[:space:]]/}"
+            val="${val#\"}"
+            val="${val%\"}"
+            export "$key=$val"
+        fi
+    done < "$PROJECT_DIR/.env"
 fi
 
 stop_pid_file() {

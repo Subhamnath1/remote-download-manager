@@ -114,7 +114,7 @@ try {
     Set-DotEnvValue $EnvFile "CLOUDFLARE_HUB_WS_URL" $WsUrl
     Set-DotEnvValue $EnvFile "DEVICE_AUTH_TOKEN" $DeviceToken
     if (-not $envMap["DEVICE_ID"]) { Set-DotEnvValue $EnvFile "DEVICE_ID" "phone-1" }
-    if (-not $envMap["DEVICE_NAME"]) { Set-DotEnvValue $EnvFile "DEVICE_NAME" "Secondary Android" }
+    if (-not $envMap["DEVICE_NAME"]) { Set-DotEnvValue $EnvFile "DEVICE_NAME" '"Secondary Android"' }
 
     Write-Host "`nDone! Cloudflare Hub is live at: $WorkerUrl"
     Write-Host "Device WebSocket endpoint: $WsUrl"

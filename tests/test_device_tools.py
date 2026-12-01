@@ -114,3 +114,24 @@ def test_scheduler_parse_and_pop_due_jobs(tmp_path: Path) -> None:
     assert [j.job_id for j in store.list_jobs()] == [job2.job_id]
     assert store.delete_job(job2.job_id) is True
     store.close()
+
+
+async def test_wifi_info_falls_back_when_termux_api_times_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = _make_settings(tmp_path)
+    tools = DeviceTools(settings)
+
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}" if name in {"termux-wifi-connectioninfo", "ip"} else None)
+
+    async def fake_run_proc(*args: str, timeout: float = 10.0):
+        if args[0] == "termux-wifi-connectioninfo":
+            return 124, "", "Timed out running termux-wifi-connectioninfo"
+        if args[0] == "ip":
+            return 0, "18: wlan0    inet 10.128.23.206/24 brd 10.128.23.255 scope global wlan0", ""
+        return 1, "", "err"
+
+    monkeypatch.setattr(tools, "_run_proc", fake_run_proc)
+    res = await tools.get_wifi_info()
+    assert res["ok"] is True
+    assert res["backend"] == "ip+proc"
+    assert res["ip"] == "10.128.23.206"
+

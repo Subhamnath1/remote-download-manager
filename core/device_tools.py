@@ -78,15 +78,39 @@ class DeviceTools:
     async def get_wifi_info(self) -> dict[str, Any]:
         """Fetch active Wi-Fi interface details (SSID, signal, speed, local IP)."""
         system = platform.system().lower()
+        termux_err = ""
         if shutil.which("termux-wifi-connectioninfo"):
-            rc, out, err = await self._run_proc("termux-wifi-connectioninfo", timeout=6.0)
+            rc, out, err = await self._run_proc("termux-wifi-connectioninfo", timeout=3.5)
             if rc == 0 and out:
                 try:
                     data = json.loads(out)
                     return {"ok": True, "backend": "termux-api", **data}
                 except json.JSONDecodeError:
                     pass
-            return {"ok": False, "backend": "termux-api", "error": err or out or "Termux:API unavailable"}
+            termux_err = err or out or "Termux:API timed out (install Termux:API app & grant Location)"
+
+        # Android / Linux fallback without Termux:API
+        if shutil.which("ip"):
+            rc, out, _ = await self._run_proc("ip", "-4", "-o", "addr", "show", "wlan0", timeout=3.0)
+            if rc == 0 and out:
+                ip_match = re.search(r"inet\s+(\d+\.\d+\.\d+\.\d+)/", out)
+                info: dict[str, Any] = {
+                    "ok": True,
+                    "backend": "ip+proc",
+                    "ssid": "Connected (install Termux:API app + Location for SSID)" if termux_err else "wlan0 active",
+                    "ip": ip_match.group(1) if ip_match else "unknown",
+                }
+                wireless = Path("/proc/net/wireless")
+                if wireless.exists():
+                    for line in wireless.read_text(encoding="utf-8", errors="ignore").splitlines()[2:]:
+                        if "wlan0" in line:
+                            cols = line.split()
+                            if len(cols) >= 4:
+                                info["rssi"] = cols[3].rstrip(".")
+                return info
+
+        if termux_err:
+            return {"ok": False, "backend": "termux-api", "error": termux_err}
 
         if system == "windows":
             rc, out, err = await self._run_proc("netsh", "wlan", "show", "interfaces", timeout=6.0)
@@ -648,23 +672,25 @@ class DeviceTools:
     async def get_battery_status(self) -> dict[str, Any]:
         """Read Android battery level, temperature, and charging state."""
         if shutil.which("termux-battery-status"):
-            rc, out, err = await self._run_proc("termux-battery-status", timeout=5.0)
+            rc, out, err = await self._run_proc("termux-battery-status", timeout=3.5)
             if rc == 0 and out:
                 try:
                     data = json.loads(out)
                     return {"ok": True, "backend": "termux-api", **data}
                 except json.JSONDecodeError:
                     pass
-            return {"ok": False, "error": err or out}
 
         cap_file = Path("/sys/class/power_supply/battery/capacity")
         if cap_file.exists():
-            pct = int(cap_file.read_text(encoding="utf-8").strip())
-            status_file = Path("/sys/class/power_supply/battery/status")
-            status = status_file.read_text(encoding="utf-8").strip() if status_file.exists() else "Unknown"
-            return {"ok": True, "backend": "sysfs", "percentage": pct, "status": status}
+            try:
+                pct = int(cap_file.read_text(encoding="utf-8").strip())
+                status_file = Path("/sys/class/power_supply/battery/status")
+                status = status_file.read_text(encoding="utf-8").strip() if status_file.exists() else "Unknown"
+                return {"ok": True, "backend": "sysfs", "percentage": pct, "status": status}
+            except OSError:
+                pass
 
-        return {"ok": False, "error": "Battery telemetry unavailable on this host."}
+        return {"ok": False, "error": "Battery telemetry unavailable (install Termux:API companion app on Android)."}
 
     async def get_clipboard(self) -> dict[str, Any]:
         """Read remote device clipboard via Termux:API."""

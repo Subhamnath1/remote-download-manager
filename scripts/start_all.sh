@@ -9,11 +9,23 @@ if [ ! -f "$PROJECT_DIR/.env" ]; then
     exit 1
 fi
 
-# Export variables from .env safely
-set -a
-# shellcheck disable=SC1091
-source "$PROJECT_DIR/.env"
-set +a
+# Load .env safely without executing unquoted spaces as shell commands
+while IFS= read -r line; do
+    line="${line%$'\r'}"
+    case "$line" in
+        ''|\#*) continue ;;
+    esac
+    if [[ "$line" == *=* ]]; then
+        key="${line%%=*}"
+        val="${line#*=}"
+        key="${key//[[:space:]]/}"
+        val="${val#\"}"
+        val="${val%\"}"
+        val="${val#\'}"
+        val="${val%\'}"
+        export "$key=$val"
+    fi
+done < "$PROJECT_DIR/.env"
 
 resolve_path() {
     python - "$PROJECT_DIR" "$1" <<'PY'
