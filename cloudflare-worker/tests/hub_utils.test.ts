@@ -309,7 +309,7 @@ test("rebuilt Live View UI has valid inline JS, fonts, motion modes, responsive 
   );
   const helpers = fnRunner(
     { getItem: () => null, setItem: () => {} },
-    { documentElement: { setAttribute: () => {} }, getElementById: () => null }
+    { documentElement: { setAttribute: () => {}, style: { setProperty: () => {} } }, getElementById: () => null }
   );
   assert.equal(helpers.esc('<img src=x onerror="1">'), "&lt;img src=x onerror=&quot;1&quot;&gt;");
   assert.equal(helpers.ansiToHtml("\x1b[1;32mOK\x1b[0m <tag>"), '<span class="a-b a-32">OK</span> &lt;tag&gt;');
@@ -325,14 +325,37 @@ test("rebuilt Live View UI has valid inline JS, fonts, motion modes, responsive 
   assert.doesNotMatch(html, /onclick="hashFile\(/);
 });
 
-test("Nexus v4 UI executes cleanly in mock DOM and keeps fleet device order deterministic", () => {
+test("Nexus v5 UI executes cleanly in mock DOM, keeps fleet order deterministic, and uses valid RPC tool names", () => {
   const html = renderLiveViewHtml({ token: "tok123", initialDevice: "", initialGid: "" });
-  assert.match(html, /Nexus v4/);
+  assert.match(html, /Nexus v5/);
   assert.match(html, /data-theme="obsidian"/);
   assert.match(html, /view-automation/);
   assert.match(html, /view-studio/);
   assert.match(html, /hub_audit/);
   assert.match(html, /flex: 0 0 228px; width: 228px/);
+
+  // Zero inline onclick attributes anywhere in generated HTML
+  assert.doesNotMatch(html, /onclick=/);
+
+  // Corrected backend RPC tool names (matching agent/client.py and hub.ts)
+  for (const tool of [
+    "net_stats",
+    "probe_url",
+    "clip_get",
+    "clip_set",
+    "ssh_ctrl",
+    "logs_tail",
+    "aria2_save",
+    "aria2_global_limits",
+    "aria2_info",
+    "aria2_mirror",
+    "schedule_delete",
+  ]) {
+    assert.ok(html.includes(tool), `Expected tool ${tool} in live_ui.ts`);
+  }
+  for (const badTool of ["aria2_save_session", "aria2_clean", "clipboard_get", "url_probe", '"netstats"']) {
+    assert.ok(!html.includes(badTool), `Did not expect broken tool ${badTool} in live_ui.ts`);
+  }
 
   const match = html.match(/<script>([\s\S]*)<\/script>/);
   assert.ok(match && match[1]);
@@ -346,10 +369,11 @@ test("Nexus v4 UI executes cleanly in mock DOM and keeps fleet device order dete
       tagName: tag.toUpperCase(),
       children,
       dataset: {},
-      style: {},
+      style: { setProperty: () => {} },
       value: "",
       textContent: "",
       innerHTML: "",
+      checked: false,
       classList: {
         add: (...c: string[]) => c.forEach((x) => cls.add(x)),
         remove: (...c: string[]) => c.forEach((x) => cls.delete(x)),
@@ -360,12 +384,26 @@ test("Nexus v4 UI executes cleanly in mock DOM and keeps fleet device order dete
       getAttribute: (k: string) => attrs[k] ?? null,
       addEventListener: () => {},
       querySelector: (sel: string) => {
-        if (sel === ".dc-title" || sel === ".dc-right" || sel === ".dev-card-sub" || sel === ".mini-fill") {
+        if (
+          sel === ".dc-title" ||
+          sel === ".dc-right" ||
+          sel === ".dev-card-sub" ||
+          sel === ".mini-fill" ||
+          sel === ".t-chk" ||
+          sel === ".task-name" ||
+          sel === ".pfill" ||
+          sel.startsWith(".tm-")
+        ) {
           return makeEl("span");
         }
         return null;
       },
       appendChild: (c: any) => { children.push(c); return c; },
+      replaceChild: (n: any, o: any) => {
+        const idx = children.indexOf(o);
+        if (idx >= 0) children[idx] = n;
+        return o;
+      },
       insertBefore: (c: any, ref: any) => {
         const idx = children.indexOf(c);
         if (idx >= 0) children.splice(idx, 1);
@@ -406,7 +444,7 @@ test("Nexus v4 UI executes cleanly in mock DOM and keeps fleet device order dete
     "setInterval",
     "setTimeout",
     "clearTimeout",
-    match[1] + "\nreturn { renderFleet, getFleetEl: () => document.getElementById('fleetStrip') };"
+    match[1] + "\nreturn { renderFleet, render, setState: (s) => { state = s; }, getFleetEl: () => document.getElementById('fleetStrip'), getTaskEl: () => document.getElementById('taskContainer') };"
   );
 
   const api = runner(
@@ -436,6 +474,29 @@ test("Nexus v4 UI executes cleanly in mock DOM and keeps fleet device order dete
 
   assert.deepEqual(order1, ["", "RMX3511", "phone-1"]);
   assert.deepEqual(order2, ["", "RMX3511", "phone-1"]);
+
+  // Verify keyed renderTasks reuses the same DOM node across progress ticks
+  const dev = { device_id: "RMX3511", name: "RMX3511", online: 1, download_speed: 1000, free_bytes: 1000, total_bytes: 2000 };
+  api.setState({
+    devices: [dev],
+    snapshots: {
+      RMX3511: [{ gid: "g1", status: "active", filename: "test.iso", total_length: 1000, completed_length: 200, download_speed: 100 }],
+    },
+  });
+  api.render(true);
+  const firstNode = api.getTaskEl().children[0];
+  assert.ok(firstNode);
+
+  api.setState({
+    devices: [dev],
+    snapshots: {
+      RMX3511: [{ gid: "g1", status: "active", filename: "test.iso", total_length: 1000, completed_length: 500, download_speed: 200 }],
+    },
+  });
+  api.render(true);
+  const secondNode = api.getTaskEl().children[0];
+  assert.equal(firstNode, secondNode, "Expected keyed task card DOM node to be reused without recreation");
 });
+
 
 

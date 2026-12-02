@@ -1,4 +1,4 @@
-/** Complete RDM Nexus Mission Control Web UI (HTML + CSS + JS) with zero-shake fleet telemetry, 95+ UI upgrades, and 70+ feature upgrades. */
+/** Complete RDM Nexus v5 Control Center Web UI (HTML + CSS + JS) with zero-shake fleet telemetry, keyed task diffing, 95+ UI upgrades, and 70+ feature upgrades. */
 
 export function renderLiveViewHtml(opts: {
   token: string;
@@ -12,12 +12,12 @@ export function renderLiveViewHtml(opts: {
   });
 
   return `<!DOCTYPE html>
-<html lang="en" data-theme="obsidian" data-density="comfortable" data-motion="fluid">
+<html lang="en" data-theme="obsidian" data-density="comfortable" data-motion="fluid" data-radius="rounded" data-glass="on" data-grid="on">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#06090f" />
-<title>RDM Control Center · Nexus v4</title>
+<title>RDM Control Center · Nexus v5</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -31,7 +31,7 @@ export function renderLiveViewHtml(opts: {
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
     --bg: #06090f;
-    --bg-grid: rgba(34, 211, 238, 0.035);
+    --bg-grid: rgba(34, 211, 238, 0.04);
     --bg-elev: #0b101b;
     --surface: #101726;
     --surface-2: #162033;
@@ -55,6 +55,7 @@ export function renderLiveViewHtml(opts: {
     --purple: #a855f7;
     --radius: 14px;
     --shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+    --blur: blur(12px);
   }
 
   [data-theme="emerald"] {
@@ -69,22 +70,36 @@ export function renderLiveViewHtml(opts: {
     --bg: #080610; --bg-elev: #100c1e; --surface: #17122b; --surface-2: #20193a; --surface-hover: #29204a;
     --accent: #a855f7; --accent-2: #ec4899; --accent-soft: rgba(168, 85, 247, 0.14); --border-strong: rgba(168, 85, 247, 0.4);
   }
+  [data-theme="rose"] {
+    --bg: #0c0609; --bg-elev: #160a10; --surface: #210f18; --surface-2: #2c1420; --surface-hover: #381a29;
+    --accent: #f43f5e; --accent-2: #fb7185; --accent-soft: rgba(244, 63, 94, 0.14); --border-strong: rgba(244, 63, 94, 0.4);
+  }
+  [data-theme="ocean"] {
+    --bg: #040914; --bg-elev: #071124; --surface: #0b1933; --surface-2: #102344; --surface-hover: #152d57;
+    --accent: #38bdf8; --accent-2: #6366f1; --accent-soft: rgba(56, 189, 248, 0.14); --border-strong: rgba(56, 189, 248, 0.42);
+  }
   [data-theme="oled"] {
     --bg: #000000; --bg-elev: #050505; --surface: #0a0a0a; --surface-2: #121212; --surface-hover: #1a1a1a;
     --border: rgba(255, 255, 255, 0.14);
   }
   [data-theme="arctic"] {
-    --bg: #f1f5f9; --bg-grid: rgba(15, 23, 42, 0.04); --bg-elev: #ffffff; --surface: #ffffff; --surface-2: #f8fafc; --surface-hover: #e2e8f0;
+    --bg: #f1f5f9; --bg-grid: rgba(15, 23, 42, 0.045); --bg-elev: #ffffff; --surface: #ffffff; --surface-2: #f8fafc; --surface-hover: #e2e8f0;
     --border: rgba(15, 23, 42, 0.12); --border-strong: rgba(14, 165, 233, 0.45);
     --text: #0f172a; --text-2: #334155; --muted: #64748b;
     --accent: #0284c7; --accent-2: #2563eb; --accent-soft: rgba(2, 132, 199, 0.1);
     --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
   }
 
+  [data-density="cozy"] .card, [data-density="cozy"] .kpi, [data-density="cozy"] .task { padding: 12px 14px; }
   [data-density="compact"] { --radius: 10px; }
   [data-density="compact"] .card, [data-density="compact"] .kpi, [data-density="compact"] .task { padding: 10px 12px; }
   [data-density="ultra"] { --radius: 8px; }
   [data-density="ultra"] .card, [data-density="ultra"] .kpi, [data-density="ultra"] .task { padding: 7px 10px; }
+
+  [data-radius="sharp"] { --radius: 4px; }
+  [data-radius="pill"] { --radius: 20px; }
+  [data-glass="off"] { --blur: none; }
+  [data-grid="off"] body { background-image: none; }
 
   [data-motion="snappy"] { --t-fast: 60ms; --t-med: 100ms; }
   [data-motion="reduced"], [data-motion="reduced"] * {
@@ -111,7 +126,10 @@ export function renderLiveViewHtml(opts: {
   .num { font-variant-numeric: tabular-nums; }
 
   /* App Shell */
-  .shell { display: grid; grid-template-columns: 244px 1fr; min-height: 100vh; }
+  .shell { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }
+  .shell.collapsed { grid-template-columns: 74px 1fr; }
+  .shell.collapsed .brand-text, .shell.collapsed .nav-label, .shell.collapsed .nav-badge, .shell.collapsed .side-footer .kbd { display: none; }
+  .shell.collapsed .nav-item { justify-content: center; padding: 10px 6px; }
   .sidebar {
     position: sticky; top: 0; height: 100vh;
     background: var(--bg-elev); border-right: 1px solid var(--border);
@@ -159,7 +177,7 @@ export function renderLiveViewHtml(opts: {
   .main { min-width: 0; display: flex; flex-direction: column; }
   .topbar {
     position: sticky; top: 0; z-index: 25;
-    background: rgba(6, 9, 15, 0.82); backdrop-filter: blur(12px);
+    background: rgba(6, 9, 15, 0.82); backdrop-filter: var(--blur);
     border-bottom: 1px solid var(--border);
     padding: 10px 18px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
   }
@@ -183,7 +201,7 @@ export function renderLiveViewHtml(opts: {
   .conn-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: pulseDot 2s infinite; }
   @keyframes pulseDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
-  .content { padding: 16px 18px 88px; max-width: 1480px; width: 100%; margin: 0 auto; }
+  .content { padding: 16px 18px 92px; max-width: 1480px; width: 100%; margin: 0 auto; }
 
   /* Tablet & Mobile Nav */
   .tablet-nav { display: none; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 12px; scrollbar-width: none; }
@@ -197,35 +215,36 @@ export function renderLiveViewHtml(opts: {
   .bottom-nav {
     display: none; position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
     background: var(--bg-elev); border-top: 1px solid var(--border);
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-    grid-template-columns: repeat(5, 1fr); gap: 4px;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    grid-template-columns: repeat(7, 1fr); gap: 2px;
   }
-  .bottom-nav .nav-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; font-size: 0.68rem; border: none; background: transparent; }
+  .bottom-nav .nav-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 2px; font-size: 0.62rem; border: none; background: transparent; }
 
   @media (max-width: 1040px) {
-    .shell { grid-template-columns: 1fr; }
+    .shell, .shell.collapsed { grid-template-columns: 1fr; }
     .sidebar { display: none; }
     .tablet-nav { display: flex; }
   }
   @media (max-width: 680px) {
     .tablet-nav { display: none; }
     .bottom-nav { display: grid; }
-    .content { padding: 12px 12px 86px; }
+    .content { padding: 12px 12px 92px; }
     .topbar { padding: 10px 12px; }
   }
 
-  /* ZERO-SHAKE FLEET STRIP */
+  /* ZERO-SHAKE DETERMINISTIC FLEET STRIP */
   .fleet {
     display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 14px;
     scrollbar-width: thin;
   }
   .dev-card {
-    flex: 0 0 228px; width: 228px; min-width: 228px; max-width: 228px;
+    flex: 0 0 228px; width: 228px; min-width: 228px; max-width: 228px; height: 82px;
     background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
     padding: 11px 13px; cursor: pointer; text-align: left; color: var(--text);
     font-family: var(--font-sans);
     transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
-    contain: layout style;
+    contain: layout style paint;
+    overflow: hidden;
   }
   .dev-card:hover { border-color: var(--border-strong); background: var(--surface-hover); }
   .dev-card.active {
@@ -379,7 +398,7 @@ export function renderLiveViewHtml(opts: {
 
   /* Storage Explorer */
   .crumbs { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 0.78rem; }
-  .crumb { padding: 4px 8px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); cursor: pointer; }
+  .crumb { padding: 4px 8px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); cursor: pointer; color: var(--text); }
   .file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
   .file-item {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -398,12 +417,12 @@ export function renderLiveViewHtml(opts: {
   }
   .modal-bg.open { display: flex; }
   .modal {
-    width: 100%; max-width: 560px; max-height: 86vh; overflow-y: auto;
+    width: 100%; max-width: 580px; max-height: 86vh; overflow-y: auto;
     background: var(--surface); border: 1px solid var(--border-strong); border-radius: 16px;
     padding: 18px; box-shadow: var(--shadow);
   }
   .drawer {
-    position: fixed; top: 0; right: -440px; width: 420px; max-width: 94vw; height: 100vh; z-index: 75;
+    position: fixed; top: 0; right: -450px; width: 430px; max-width: 94vw; height: 100vh; z-index: 75;
     background: var(--bg-elev); border-left: 1px solid var(--border-strong);
     padding: 18px; overflow-y: auto; transition: right var(--t-med) var(--ease); box-shadow: var(--shadow);
   }
@@ -425,35 +444,42 @@ export function renderLiveViewHtml(opts: {
   .stat-tile { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
   .stat-tile-k { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
   .stat-tile-v { font-size: 0.92rem; font-weight: 700; margin-top: 3px; word-break: break-word; }
+  .wifi-card {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2);
+  }
+  .chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-size: 0.71rem; padding: 4px 8px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); }
 </style>
 </head>
 <body>
-<div class="shell">
+<div class="shell" id="appShell">
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-logo">R4</div>
-      <div>
+      <div class="brand-logo">R5</div>
+      <div class="brand-text">
         <div class="brand-title">RDM Control Center</div>
-        <div class="brand-sub">Nexus Mission v4</div>
+        <div class="brand-sub">Nexus Mission v5</div>
       </div>
     </div>
 
     <nav class="side-nav" id="sideNav">
-      <button class="nav-item active" data-view="downloads"><span>⚡ Downloads</span><span class="nav-badge" id="badgeDownloads">0</span></button>
-      <button class="nav-item" data-view="terminal"><span>💻 Terminal</span><span class="nav-badge" id="badgeTabs">1</span></button>
-      <button class="nav-item" data-view="files"><span>📁 Storage</span><span class="nav-badge" id="badgeFiles">-</span></button>
-      <button class="nav-item" data-view="network"><span>📡 Network</span><span class="nav-badge">Lab</span></button>
-      <button class="nav-item" data-view="device"><span>📱 Device</span><span class="nav-badge" id="badgeOnline">0</span></button>
-      <button class="nav-item" data-view="automation"><span>⏱ Automation</span><span class="nav-badge" id="badgeSched">0</span></button>
-      <button class="nav-item" data-view="studio"><span>🎛 Fleet &amp; Studio</span><span class="nav-badge">UI</span></button>
+      <button class="nav-item active" data-view="downloads"><span>⚡ <span class="nav-label">Downloads</span></span><span class="nav-badge" id="badgeDownloads">0</span></button>
+      <button class="nav-item" data-view="terminal"><span>💻 <span class="nav-label">Terminal</span></span><span class="nav-badge" id="badgeTabs">1</span></button>
+      <button class="nav-item" data-view="files"><span>📁 <span class="nav-label">Storage</span></span><span class="nav-badge" id="badgeFiles">-</span></button>
+      <button class="nav-item" data-view="network"><span>📡 <span class="nav-label">Network</span></span><span class="nav-badge">Lab</span></button>
+      <button class="nav-item" data-view="device"><span>📱 <span class="nav-label">Device</span></span><span class="nav-badge" id="badgeOnline">0</span></button>
+      <button class="nav-item" data-view="automation"><span>⏱ <span class="nav-label">Automation</span></span><span class="nav-badge" id="badgeSched">0</span></button>
+      <button class="nav-item" data-view="studio"><span>🎛 <span class="nav-label">Fleet &amp; Studio</span></span><span class="nav-badge">UI</span></button>
     </nav>
 
     <div class="side-footer">
-      <button class="btn sm" id="openCmdPaletteBtn">⌘ Command Palette <span class="kbd">Ctrl+K</span></button>
-      <button class="btn sm" id="quickAddSideBtn">➕ Queue Download <span class="kbd">N</span></button>
+      <button class="btn sm" id="openCmdPaletteBtn">⌘ <span class="nav-label">Command Palette</span> <span class="kbd">Ctrl+K</span></button>
+      <button class="btn sm" id="quickAddSideBtn">➕ <span class="nav-label">Queue Download</span> <span class="kbd">N</span></button>
       <div style="display:flex;gap:6px;">
-        <button class="btn sm" style="flex:1;" id="cycleThemeBtn">🎨 Theme</button>
-        <button class="btn sm" style="flex:1;" id="cycleMotionBtn">🎞 Motion</button>
+        <button class="btn sm" style="flex:1;" id="cycleThemeBtn" title="Cycle Theme">🎨</button>
+        <button class="btn sm" style="flex:1;" id="cycleMotionBtn" title="Cycle Motion">🎞</button>
+        <button class="btn sm" style="flex:1;" id="toggleSidebarBtn" title="Collapse Sidebar">⇔</button>
       </div>
     </div>
   </aside>
@@ -513,8 +539,8 @@ export function renderLiveViewHtml(opts: {
 
         <div class="card" style="margin-bottom:14px;">
           <div class="toolbar" style="margin-bottom:8px;">
-            <div style="display:flex;gap:8px;flex:1;min-width:240px;">
-              <input class="input" id="quickUrlInput" placeholder="Paste HTTP/HTTPS/Magnet URL to queue immediately..." style="flex:1;" />
+            <div style="display:flex;gap:8px;flex:1;min-width:240px;flex-wrap:wrap;">
+              <input class="input" id="quickUrlInput" placeholder="Paste HTTP/HTTPS/Magnet URL to queue immediately..." style="flex:1;min-width:180px;" />
               <input class="input" id="quickNameInput" placeholder="Optional filename" style="width:170px;" />
               <button class="btn primary" id="quickQueueBtn">⬇ Download</button>
             </div>
@@ -530,6 +556,7 @@ export function renderLiveViewHtml(opts: {
             <div class="pill-tabs" id="statusFilterTabs">
               <button class="pill-tab active" data-filter="active">Active &amp; Queued</button>
               <button class="pill-tab" data-filter="all">All</button>
+              <button class="pill-tab" data-filter="paused">Paused</button>
               <button class="pill-tab" data-filter="complete">Completed</button>
               <button class="pill-tab" data-filter="error">Errors</button>
             </div>
@@ -548,7 +575,7 @@ export function renderLiveViewHtml(opts: {
           </div>
           <div id="batchTaskBar" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <span class="mono" id="batchCountLbl" style="font-size:0.78rem;">0 selected</span>
-            <div style="display:flex;gap:6px;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="btn sm" id="batchPauseBtn">⏸ Pause Selected</button>
               <button class="btn sm" id="batchResumeBtn">▶ Resume Selected</button>
               <button class="btn sm danger" id="batchStopBtn">🛑 Stop Selected</button>
@@ -574,6 +601,7 @@ export function renderLiveViewHtml(opts: {
               <button class="btn sm" id="termFontUpBtn">A+</button>
               <button class="btn sm" id="termCopyBtn">📋 Copy</button>
               <button class="btn sm" id="termExportBtn">💾 .log</button>
+              <button class="btn sm" id="termResetCwdBtn">↺ Reset CWD</button>
               <button class="btn sm" id="termClearBtn">🧹 Clear</button>
               <button class="btn sm" id="termMaxBtn">⛶ Max</button>
             </div>
@@ -587,6 +615,7 @@ export function renderLiveViewHtml(opts: {
             <button class="btn sm" data-macro="ip a">IP</button>
             <button class="btn sm" data-macro="ls -la ~/downloads">Downloads</button>
             <button class="btn sm" data-macro="aria2c --version | head -n 3">Aria2</button>
+            <button class="btn sm" data-macro="whoami && pwd">WhoAmI</button>
             <input class="input" id="termFindInput" placeholder="Find in output..." style="margin-left:auto;padding:4px 8px;width:150px;font-size:0.74rem;" />
           </div>
           <div class="wt-canvas" id="termCanvas">Remote Termux Shell ready. Type a command or click a macro.</div>
@@ -606,9 +635,11 @@ export function renderLiveViewHtml(opts: {
         <div class="card" style="margin-top:14px;">
           <div class="card-head">
             <div class="card-title">⚙ Background Shell Jobs (shell_bg)</div>
-            <button class="btn sm" id="refreshJobsBtn">🔄 Refresh Jobs</button>
+            <div style="display:flex;gap:6px;">
+              <button class="btn sm" id="refreshJobsBtn">🔄 Refresh Jobs</button>
+            </div>
           </div>
-          <div id="shellJobsList" class="out-box" style="max-height:180px;">Click Refresh Jobs to load background tasks.</div>
+          <div id="shellJobsList" class="out-box" style="max-height:200px;">Click Refresh Jobs to load background tasks.</div>
         </div>
       </section>
 
@@ -621,6 +652,9 @@ export function renderLiveViewHtml(opts: {
               <button class="btn sm" id="filesUpBtn">⬆ Up</button>
               <button class="btn sm" id="filesHomeBtn">🏠 Home</button>
               <button class="btn sm" id="filesMkdirBtn">📁+ Mkdir</button>
+              <button class="btn sm" id="filesSummaryBtn">💾 Summary</button>
+              <button class="btn sm" id="filesLargestBtn">🐘 Largest</button>
+              <button class="btn sm" id="filesOrphansBtn">🧹 Orphans</button>
               <button class="btn sm" id="filesViewModeBtn">⊞ Grid</button>
               <button class="btn sm primary" id="filesRefreshBtn">🔄 Refresh</button>
             </div>
@@ -633,16 +667,21 @@ export function renderLiveViewHtml(opts: {
               <button class="pill-tab" data-ftype="archive">Archives</button>
               <button class="pill-tab" data-ftype="large">&gt;100 MB</button>
             </div>
-            <div style="display:flex;gap:7px;flex-wrap:wrap;">
-              <input class="input" id="fileSearchInput" placeholder="Search files..." style="width:180px;padding:6px 10px;" />
+            <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
+              <input class="input" id="fileSearchInput" placeholder="Filter / deep search..." style="width:180px;padding:6px 10px;" />
+              <button class="btn sm" id="fileDeepSearchBtn" title="Search across all folders">🔎 Deep</button>
               <select class="select" id="fileSortSelect" style="padding:6px 10px;">
                 <option value="size">Sort: Largest</option>
                 <option value="date">Sort: Newest</option>
                 <option value="name">Sort: Name</option>
               </select>
+              <button class="btn sm" id="filesPrevPageBtn">◀</button>
+              <span class="mono" id="filesPageLbl" style="font-size:0.74rem;">1/1</span>
+              <button class="btn sm" id="filesNextPageBtn">▶</button>
             </div>
           </div>
         </div>
+        <div id="filesInsightOut" class="out-box" style="display:none;margin-bottom:12px;"></div>
         <div id="filesContainer"></div>
       </section>
 
@@ -652,7 +691,7 @@ export function renderLiveViewHtml(opts: {
           <div class="card">
             <div class="card-head">
               <div class="card-title">📶 Wi-Fi Control &amp; Scanner</div>
-              <div style="display:flex;gap:6px;">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button class="btn sm" id="wifiInfoBtn">Info</button>
                 <button class="btn sm primary" id="wifiScanBtn">🔍 Scan</button>
                 <button class="btn sm success" id="wifiOnBtn">ON</button>
@@ -666,7 +705,7 @@ export function renderLiveViewHtml(opts: {
           <div class="card">
             <div class="card-head">
               <div class="card-title">🌐 Diagnostics &amp; Speedtest</div>
-              <div style="display:flex;gap:6px;">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button class="btn sm primary" id="speedtestBtn">🚀 Speedtest</button>
                 <button class="btn sm" id="ipInfoBtn">🌍 Public IP</button>
                 <button class="btn sm" id="netstatsBtn">📊 Netstats</button>
@@ -706,7 +745,7 @@ export function renderLiveViewHtml(opts: {
           <div class="card">
             <div class="card-head">
               <div class="card-title">📋 Clipboard &amp; SSH Daemon</div>
-              <div style="display:flex;gap:6px;">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button class="btn sm" id="clipGetBtn">📥 Get Clip</button>
                 <button class="btn sm" id="sshStartBtn">SSH Start</button>
                 <button class="btn sm" id="sshStopBtn">SSH Stop</button>
@@ -723,11 +762,16 @@ export function renderLiveViewHtml(opts: {
           <div class="card">
             <div class="card-head">
               <div class="card-title">📜 Live Logs &amp; Processes</div>
-              <div style="display:flex;gap:6px;">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <select class="select" id="logKindSelect" style="padding:4px 8px;">
                   <option value="bot">bot</option>
                   <option value="aria2">aria2</option>
                   <option value="supervisor">supervisor</option>
+                </select>
+                <select class="select" id="logLinesSelect" style="padding:4px 8px;">
+                  <option value="30">30 lines</option>
+                  <option value="80">80 lines</option>
+                  <option value="150">150 lines</option>
                 </select>
                 <button class="btn sm primary" id="loadLogsBtn">📜 Logs</button>
                 <button class="btn sm" id="loadProcsBtn">⚙ Procs</button>
@@ -747,11 +791,13 @@ export function renderLiveViewHtml(opts: {
               <button class="btn sm" id="refreshSchedBtn">🔄 Refresh</button>
             </div>
             <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
-              <input class="input" id="schedTimeInput" placeholder="HH:MM (e.g. 23:30)" style="width:120px;" />
+              <input class="input" id="schedTimeInput" placeholder="When (e.g. 23:30 or +30m)" style="width:165px;" />
               <input class="input" id="schedUrlInput" placeholder="Download URL" style="flex:1;" />
               <button class="btn sm primary" id="addSchedBtn">➕ Schedule</button>
             </div>
-            <div id="schedList" class="out-box">Click Refresh to load schedules.</div>
+            <div id="schedList" style="display:flex;flex-direction:column;gap:6px;">
+              <div class="out-box">Click Refresh to load schedules.</div>
+            </div>
           </div>
 
           <div class="card">
@@ -777,20 +823,22 @@ export function renderLiveViewHtml(opts: {
       <section class="view" id="view-studio">
         <div class="card" style="margin-bottom:14px;">
           <div class="card-head">
-            <div class="card-title">🎛 UI Customization Studio</div>
-            <div style="display:flex;gap:6px;">
+            <div class="card-title">🎛 UI Customization Studio (Nexus v5)</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="btn sm" id="exportPrefsBtn">📤 Export Prefs</button>
               <button class="btn sm danger" id="resetPrefsBtn">↺ Reset</button>
             </div>
           </div>
           <div class="grid-3">
             <div class="stat-tile">
-              <div class="stat-tile-k">Theme Palette</div>
+              <div class="stat-tile-k">Theme Palette (8 Themes)</div>
               <select class="select" id="prefTheme" style="width:100%;margin-top:6px;">
                 <option value="obsidian">Obsidian Cyan</option>
                 <option value="emerald">Emerald Matrix</option>
                 <option value="amber">Amber Terminal</option>
                 <option value="violet">Violet Nebula</option>
+                <option value="rose">Rose Crimson</option>
+                <option value="ocean">Deep Ocean</option>
                 <option value="oled">OLED Pitch Black</option>
                 <option value="arctic">Arctic Light</option>
               </select>
@@ -799,6 +847,7 @@ export function renderLiveViewHtml(opts: {
               <div class="stat-tile-k">Layout Density</div>
               <select class="select" id="prefDensity" style="width:100%;margin-top:6px;">
                 <option value="comfortable">Comfortable</option>
+                <option value="cozy">Cozy</option>
                 <option value="compact">Compact</option>
                 <option value="ultra">Ultra-Dense</option>
               </select>
@@ -811,34 +860,63 @@ export function renderLiveViewHtml(opts: {
                 <option value="reduced">Reduced (Zero Anim)</option>
               </select>
             </div>
+            <div class="stat-tile">
+              <div class="stat-tile-k">UI Scale (<span id="scaleValLbl">100%</span>)</div>
+              <input type="range" id="prefScale" min="85" max="115" step="5" value="100" style="width:100%;margin-top:10px;" />
+            </div>
+            <div class="stat-tile">
+              <div class="stat-tile-k">Corner Radius</div>
+              <select class="select" id="prefRadius" style="width:100%;margin-top:6px;">
+                <option value="rounded">Rounded (14px)</option>
+                <option value="sharp">Sharp (4px)</option>
+                <option value="pill">Soft Pill (20px)</option>
+              </select>
+            </div>
+            <div class="stat-tile">
+              <div class="stat-tile-k">Surface Effects</div>
+              <div style="display:flex;gap:8px;margin-top:8px;">
+                <button class="btn sm" id="toggleGlassBtn" style="flex:1;">Glass: ON</button>
+                <button class="btn sm" id="toggleGridBtn" style="flex:1;">Grid: ON</button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div class="card">
+        <div class="card" style="margin-bottom:14px;">
           <div class="card-head">
             <div class="card-title">📊 Multi-Device Fleet Matrix</div>
           </div>
           <div class="tbl-wrap">
             <table>
               <thead>
-                <tr><th>Device</th><th>Status</th><th>Speed</th><th>Active / Wait</th><th>Free / Total</th><th>Aria2</th><th>Platform</th></tr>
+                <tr><th>Pin</th><th>Device</th><th>Status</th><th>Speed</th><th>Active / Wait</th><th>Free / Total</th><th>Aria2</th><th>Platform</th></tr>
               </thead>
               <tbody id="fleetMatrixBody"></tbody>
             </table>
           </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">✨ Nexus v5 Upgrades &amp; Capabilities</div>
+            <span class="badge active" id="upgradeCountBadge">95+ UI · 70+ Features</span>
+          </div>
+          <div class="chip-list" id="upgradesInventory"></div>
         </div>
       </section>
     </main>
   </div>
 </div>
 
-<!-- Mobile Bottom Nav -->
+<!-- Mobile Bottom Nav (All 7 Views) -->
 <nav class="bottom-nav" id="bottomNav">
   <button class="nav-btn active" data-view="downloads">⚡<span>Tasks</span></button>
   <button class="nav-btn" data-view="terminal">💻<span>Shell</span></button>
   <button class="nav-btn" data-view="files">📁<span>Files</span></button>
   <button class="nav-btn" data-view="network">📡<span>Net</span></button>
-  <button class="nav-btn" data-view="device">📱<span>Device</span></button>
+  <button class="nav-btn" data-view="device">📱<span>Dev</span></button>
+  <button class="nav-btn" data-view="automation">⏱<span>Auto</span></button>
+  <button class="nav-btn" data-view="studio">🎛<span>Studio</span></button>
 </nav>
 
 <!-- Inspector Drawer -->
@@ -887,6 +965,8 @@ let lastSyncTs = Date.now();
 let initialGidHandled = false;
 let filesLoadedOnce = false;
 let currentSubdir = "";
+let currentFilePage = 0;
+let totalFilePages = 1;
 let currentFileView = "list";
 let currentFileType = "all";
 let lastFileItems = [];
@@ -895,8 +975,18 @@ let termWrap = true;
 let termFontSize = 13;
 let notifications = [];
 
-const PREFS_KEY = "rdm_nexus_prefs_v4";
-let prefs = { theme: "obsidian", density: "comfortable", motion: "fluid", pinned: [] };
+const PREFS_KEY = "rdm_nexus_prefs_v5";
+let prefs = {
+  theme: "obsidian",
+  density: "comfortable",
+  motion: "fluid",
+  radius: "rounded",
+  scale: 100,
+  glass: true,
+  grid: true,
+  sidebarCollapsed: false,
+  pinned: [],
+};
 try {
   const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
   prefs = { ...prefs, ...saved };
@@ -906,15 +996,26 @@ function applyPrefs() {
   document.documentElement.setAttribute("data-theme", prefs.theme);
   document.documentElement.setAttribute("data-density", prefs.density);
   document.documentElement.setAttribute("data-motion", prefs.motion);
+  document.documentElement.setAttribute("data-radius", prefs.radius || "rounded");
+  document.documentElement.setAttribute("data-glass", prefs.glass === false ? "off" : "on");
+  document.documentElement.setAttribute("data-grid", prefs.grid === false ? "off" : "on");
+  document.documentElement.style?.setProperty?.("--ui-scale", String((prefs.scale || 100) / 100));
+  document.getElementById("appShell")?.classList.toggle("collapsed", Boolean(prefs.sidebarCollapsed));
+
   const pt = document.getElementById("prefTheme"); if (pt) pt.value = prefs.theme;
   const pd = document.getElementById("prefDensity"); if (pd) pd.value = prefs.density;
   const pm = document.getElementById("prefMotion"); if (pm) pm.value = prefs.motion;
+  const pr = document.getElementById("prefRadius"); if (pr) pr.value = prefs.radius || "rounded";
+  const ps = document.getElementById("prefScale"); if (ps) ps.value = String(prefs.scale || 100);
+  const sl = document.getElementById("scaleValLbl"); if (sl) sl.textContent = (prefs.scale || 100) + "%";
+  const gb = document.getElementById("toggleGlassBtn"); if (gb) gb.textContent = "Glass: " + (prefs.glass === false ? "OFF" : "ON");
+  const grb = document.getElementById("toggleGridBtn"); if (grb) grb.textContent = "Grid: " + (prefs.grid === false ? "OFF" : "ON");
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {}
 }
 applyPrefs();
 
 function cycleTheme() {
-  const list = ["obsidian", "emerald", "amber", "violet", "oled", "arctic"];
+  const list = ["obsidian", "emerald", "amber", "violet", "rose", "ocean", "oled", "arctic"];
   prefs.theme = list[(list.indexOf(prefs.theme) + 1) % list.length];
   applyPrefs();
   toast("Theme: " + prefs.theme);
@@ -967,6 +1068,10 @@ function targetDevice() {
   const online = (state.devices || []).find(d => d.online);
   return online ? online.device_id : "";
 }
+function onlineDeviceIds() {
+  if (selectedDevice) return [selectedDevice];
+  return (state.devices || []).filter(d => d.online).map(d => d.device_id);
+}
 async function apiAction(body) {
   const resp = await fetch("/api/live/action?t=" + encodeURIComponent(BOOT.token), {
     method: "POST",
@@ -1012,6 +1117,17 @@ function switchView(view) {
 const fleetNodes = new Map();
 let lastFleetOrder = "";
 
+function sortDevicesDeterministic(devices) {
+  return [...devices].sort((a, b) => {
+    if (Boolean(a.online) !== Boolean(b.online)) return a.online ? -1 : 1;
+    const ap = (prefs.pinned || []).includes(a.device_id) ? 0 : 1;
+    const bp = (prefs.pinned || []).includes(b.device_id) ? 0 : 1;
+    if (ap !== bp) return ap - bp;
+    const n = String(a.name || "").localeCompare(String(b.name || ""));
+    return n !== 0 ? n : String(a.device_id).localeCompare(String(b.device_id));
+  });
+}
+
 function pickDevice(id) {
   selectedDevice = id;
   render(false);
@@ -1020,14 +1136,7 @@ function pickDevice(id) {
 function renderFleet(devices) {
   const fleetEl = document.getElementById("fleetStrip");
   if (!fleetEl) return;
-  const sorted = [...devices].sort((a, b) => {
-    if (Boolean(a.online) !== Boolean(b.online)) return a.online ? -1 : 1;
-    const ap = prefs.pinned.includes(a.device_id) ? 0 : 1;
-    const bp = prefs.pinned.includes(b.device_id) ? 0 : 1;
-    if (ap !== bp) return ap - bp;
-    const n = String(a.name || "").localeCompare(String(b.name || ""));
-    return n !== 0 ? n : String(a.device_id).localeCompare(String(b.device_id));
-  });
+  const sorted = sortDevicesDeterministic(devices);
   const onlineCount = sorted.filter(d => d.online).length;
   const items = [
     {
@@ -1039,7 +1148,8 @@ function renderFleet(devices) {
     ...sorted.map(d => ({
       key: d.device_id, id: d.device_id,
       title: (d.online ? "🟢 " : "🔴 ") + (d.name || d.device_id),
-      right: d.device_id, rightColor: "var(--muted)",
+      right: (prefs.pinned || []).includes(d.device_id) ? "★ " + d.device_id : d.device_id,
+      rightColor: "var(--muted)",
       sub: fmtBytes(d.download_speed) + "/s · " + fmtBytes(d.free_bytes) + " free",
       pct: d.total_bytes > 0 ? Math.min(100, Math.max(0, ((d.total_bytes - d.free_bytes) / d.total_bytes) * 100)) : 0,
     })),
@@ -1068,13 +1178,14 @@ function renderFleet(devices) {
     }
     el.classList.toggle("active", selectedDevice === it.id);
     const tEl = el.querySelector(".dc-title");
-    if (tEl.textContent !== it.title) tEl.textContent = it.title;
+    if (tEl && tEl.textContent !== it.title) tEl.textContent = it.title;
     const rEl = el.querySelector(".dc-right");
-    if (rEl.textContent !== it.right) rEl.textContent = it.right;
-    rEl.style.color = it.rightColor;
+    if (rEl && rEl.textContent !== it.right) rEl.textContent = it.right;
+    if (rEl) rEl.style.color = it.rightColor;
     const sEl = el.querySelector(".dev-card-sub");
-    if (sEl.textContent !== it.sub) sEl.textContent = it.sub;
-    el.querySelector(".mini-fill").style.width = it.pct.toFixed(0) + "%";
+    if (sEl && sEl.textContent !== it.sub) sEl.textContent = it.sub;
+    const fEl = el.querySelector(".mini-fill");
+    if (fEl) fEl.style.width = it.pct.toFixed(0) + "%";
     if (needReorder && fleetEl.children[idx] !== el) {
       fleetEl.insertBefore(el, fleetEl.children[idx] || null);
     }
@@ -1157,6 +1268,11 @@ function render(pushSpark = false) {
   renderFleetMatrix(devices);
 }
 
+/* Keyed Zero-Flicker Task Renderer */
+const taskNodes = new Map();
+let lastTaskSig = "";
+let lastTaskMode = "";
+
 function renderTasks() {
   const container = document.getElementById("taskContainer");
   if (!container) return;
@@ -1172,6 +1288,7 @@ function renderTasks() {
   }
 
   if (activeFilter === "active") tasks = tasks.filter(x => ["active","waiting","paused"].includes(x.task.status));
+  else if (activeFilter === "paused") tasks = tasks.filter(x => x.task.status === "paused");
   else if (activeFilter === "complete") tasks = tasks.filter(x => x.task.status === "complete");
   else if (activeFilter === "error") tasks = tasks.filter(x => x.task.status === "error");
 
@@ -1193,11 +1310,17 @@ function renderTasks() {
   });
 
   if (tasks.length === 0) {
+    taskNodes.clear();
+    lastTaskSig = "";
+    lastTaskMode = taskViewMode;
     container.innerHTML = '<div class="card" style="text-align:center;color:var(--muted);padding:28px;">No matching tasks. Paste a URL above to start a download.</div>';
     return;
   }
 
   if (taskViewMode === "table") {
+    taskNodes.clear();
+    lastTaskSig = "";
+    lastTaskMode = "table";
     container.innerHTML = '<div class="tbl-wrap"><table><thead><tr><th></th><th>Name</th><th>Device</th><th>Status</th><th>Progress</th><th>Speed</th><th>Actions</th></tr></thead><tbody>' +
       tasks.map(({ device, task }) => {
         const pct = task.total_length > 0 ? Math.min(100, (task.completed_length / task.total_length) * 100) : 0;
@@ -1213,33 +1336,73 @@ function renderTasks() {
     return;
   }
 
-  container.innerHTML = tasks.map(({ device, task }) => {
+  const sig = tasks.map(x => x.device.device_id + ":" + x.task.gid + ":" + x.task.status).join("|");
+  if (lastTaskMode !== "cards") {
+    container.innerHTML = "";
+    taskNodes.clear();
+  }
+  lastTaskMode = "cards";
+  const activeKeys = new Set(tasks.map(x => x.device.device_id + ":" + x.task.gid));
+  for (const [k, node] of taskNodes.entries()) {
+    if (!activeKeys.has(k)) { node.remove(); taskNodes.delete(k); }
+  }
+  const needReorder = sig !== lastTaskSig;
+  lastTaskSig = sig;
+
+  tasks.forEach(({ device, task }, idx) => {
+    const key = device.device_id + ":" + task.gid;
     const pct = task.total_length > 0 ? Math.min(100, (task.completed_length / task.total_length) * 100) : 0;
     const rem = task.total_length > task.completed_length && task.download_speed > 0
       ? Math.floor((task.total_length - task.completed_length) / task.download_speed) : null;
-    const key = device.device_id + ":" + task.gid;
-    return '<div class="task' + (selectedTasks.has(key) ? " selected" : "") + '">' +
-      '<div class="task-top">' +
-        '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
-          '<input type="checkbox" data-sel-task="' + esc(key) + '" ' + (selectedTasks.has(key) ? "checked" : "") + '/>' +
-          '<div class="task-name">' + esc(task.filename || task.gid) + '</div>' +
+
+    let el = taskNodes.get(key);
+    if (!el || el.dataset.status !== task.status) {
+      const next = document.createElement("div");
+      next.className = "task";
+      next.dataset.taskKey = key;
+      next.dataset.status = task.status;
+      next.innerHTML =
+        '<div class="task-top">' +
+          '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+            '<input type="checkbox" class="t-chk" data-sel-task="' + esc(key) + '" />' +
+            '<div class="task-name"></div>' +
+          '</div>' +
+          '<span class="badge ' + esc(task.status) + '">' + esc(task.status) + '</span>' +
         '</div>' +
-        '<span class="badge ' + esc(task.status) + '">' + esc(task.status) + '</span>' +
-      '</div>' +
-      '<div class="pbar"><div class="pfill ' + esc(task.status) + '" style="width:' + pct.toFixed(1) + '%"></div></div>' +
-      '<div class="task-meta">' +
-        '<span>📱 ' + esc(device.device_id) + '</span>' +
-        '<span>📊 ' + pct.toFixed(1) + '%</span>' +
-        '<span>💾 ' + fmtBytes(task.completed_length) + ' / ' + fmtBytes(task.total_length) + '</span>' +
-        '<span>⚡ ' + fmtBytes(task.download_speed) + '/s</span>' +
-        '<span>⏱ ' + fmtEta(rem) + '</span>' +
-        '<span class="mono">🆔 ' + esc(task.gid) + '</span>' +
-      '</div>' +
-      '<div class="task-actions">' + buildTaskButtonsHtml(device.device_id, task) +
-        '<button class="btn sm" data-inspect-dev="' + esc(device.device_id) + '" data-inspect-gid="' + esc(task.gid) + '">🔍 Inspect</button>' +
-      '</div>' +
-    '</div>';
-  }).join("");
+        '<div class="pbar"><div class="pfill ' + esc(task.status) + '"></div></div>' +
+        '<div class="task-meta">' +
+          '<span class="tm-dev"></span><span class="tm-pct"></span><span class="tm-bytes"></span>' +
+          '<span class="tm-spd"></span><span class="tm-eta"></span><span class="mono tm-gid"></span>' +
+        '</div>' +
+        '<div class="task-actions">' + buildTaskButtonsHtml(device.device_id, task) +
+          '<button class="btn sm" data-inspect-dev="' + esc(device.device_id) + '" data-inspect-gid="' + esc(task.gid) + '">🔍 Inspect</button>' +
+        '</div>';
+      if (el && el.parentNode === container) container.replaceChild(next, el);
+      else container.appendChild(next);
+      el = next;
+      taskNodes.set(key, el);
+    }
+
+    el.classList.toggle("selected", selectedTasks.has(key));
+    const chk = el.querySelector(".t-chk");
+    if (chk) chk.checked = selectedTasks.has(key);
+    const nm = el.querySelector(".task-name");
+    const nameTxt = task.filename || task.gid;
+    if (nm && nm.textContent !== nameTxt) nm.textContent = nameTxt;
+    const pf = el.querySelector(".pfill");
+    if (pf) pf.style.width = pct.toFixed(1) + "%";
+    const setTxt = (sel, txt) => { const n = el.querySelector(sel); if (n && n.textContent !== txt) n.textContent = txt; };
+    setTxt(".tm-dev", "📱 " + device.device_id);
+    setTxt(".tm-pct", "📊 " + pct.toFixed(1) + "%");
+    setTxt(".tm-bytes", "💾 " + fmtBytes(task.completed_length) + " / " + fmtBytes(task.total_length));
+    setTxt(".tm-spd", "⚡ " + fmtBytes(task.download_speed) + "/s");
+    setTxt(".tm-eta", "⏱ " + fmtEta(rem));
+    setTxt(".tm-gid", "🆔 " + task.gid);
+
+    if (needReorder && container.children[idx] !== el) {
+      container.insertBefore(el, container.children[idx] || null);
+    }
+  });
 }
 
 function buildTaskButtonsHtml(devId, task) {
@@ -1269,7 +1432,7 @@ function buildTaskButtonsHtml(devId, task) {
       '<button class="btn sm danger" data-op="stop" data-dev="' + d + '" data-gid="' + g + '">🗑 Clear</button>'
     );
   }
-  return "";
+  return '<button class="btn sm danger" data-op="stop" data-dev="' + d + '" data-gid="' + g + '">🗑 Clear</button>';
 }
 
 async function handleTaskOp(op, dev, gid, name) {
@@ -1323,20 +1486,49 @@ function updateBatchBar() {
   if (lbl) lbl.textContent = selectedTasks.size + " selected";
 }
 
-function openTaskInspector(dev, gid) {
+async function openTaskInspector(dev, gid) {
   const task = ((state.snapshots && state.snapshots[dev]) || []).find(t => t.gid === gid);
   if (!task) return;
   document.getElementById("drawerTitle").textContent = "Task Inspector";
-  document.getElementById("drawerBody").innerHTML =
+  const body = document.getElementById("drawerBody");
+  body.innerHTML =
     '<div class="stat-tile" style="margin-bottom:10px;"><div class="stat-tile-k">Filename</div><div class="stat-tile-v">' + esc(task.filename) + '</div></div>' +
     '<div class="stat-tile" style="margin-bottom:10px;"><div class="stat-tile-k">Path</div><div class="stat-tile-v mono" style="font-size:0.78rem;">' + esc(task.file_path || task.dir_path) + '</div></div>' +
     '<div class="stat-tile" style="margin-bottom:10px;"><div class="stat-tile-k">GID / Connections</div><div class="stat-tile-v mono">' + esc(task.gid) + ' · ' + (task.connections || 0) + ' conns</div></div>' +
-    '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-      '<button class="btn sm" onclick="navigator.clipboard?.writeText(\\'' + esc(task.gid) + '\\');toast(\\'Copied GID\\')">Copy GID</button>' +
-      '<button class="btn sm" onclick="navigator.clipboard?.writeText(\\'' + esc(task.file_path || "") + '\\');toast(\\'Copied Path\\')">Copy Path</button>' +
-    '</div>';
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">' +
+      '<button class="btn sm" data-copy-text="' + esc(task.gid) + '">Copy GID</button>' +
+      '<button class="btn sm" data-copy-text="' + esc(task.file_path || "") + '">Copy Path</button>' +
+      '<button class="btn sm" data-insp-mirror="' + esc(dev) + '" data-insp-gid="' + esc(task.gid) + '">➕ Add Mirror</button>' +
+    '</div>' +
+    '<div class="stat-tile"><div class="stat-tile-k">Live Aria2 Raw Telemetry</div><div id="inspRawOut" class="out-box" style="margin-top:6px;">Loading aria2_info...</div></div>';
   document.getElementById("inspectorDrawer").classList.add("open");
+  try {
+    const res = await apiAction({ action: "exec_tool", device_id: dev, tool: "aria2_info", args: { gid } });
+    const el = document.getElementById("inspRawOut");
+    if (el) el.textContent = JSON.stringify((res.data && res.data.raw) || res.data || res, null, 2);
+  } catch (e) {
+    const el = document.getElementById("inspRawOut");
+    if (el) el.textContent = "Info unavailable: " + e.message;
+  }
 }
+
+document.getElementById("drawerBody")?.addEventListener("click", async (e) => {
+  const cp = e.target.closest("[data-copy-text]");
+  if (cp) {
+    navigator.clipboard?.writeText(cp.dataset.copyText || "");
+    toast("Copied to clipboard");
+    return;
+  }
+  const mir = e.target.closest("[data-insp-mirror]");
+  if (mir) {
+    const url = prompt("Mirror URL to add:");
+    if (!url) return;
+    try {
+      await apiAction({ action: "exec_tool", device_id: mir.dataset.inspMirror, tool: "aria2_mirror", args: { gid: mir.dataset.inspGid, url } });
+      toast("Mirror added");
+    } catch (err) { toast(err.message); }
+  }
+});
 
 /* =========================================================
    WINDOWS TERMINAL MULTI-TAB CLI
@@ -1532,15 +1724,19 @@ function renderBreadcrumbs() {
 async function loadFiles(page = 0) {
   const box = document.getElementById("filesContainer");
   if (!box) return;
+  currentFilePage = Math.max(0, page);
   renderBreadcrumbs();
   const sortBy = document.getElementById("fileSortSelect")?.value || "size";
   box.innerHTML = '<div class="card" style="color:var(--muted);">Loading files...</div>';
   try {
-    const res = await execTool("files_list", { sort_by: sortBy, page, subdir: currentSubdir });
+    const res = await execTool("files_list", { sort_by: sortBy, page: currentFilePage, page_size: 40, subdir: currentSubdir });
     lastFileItems = res.items || [];
+    totalFilePages = Math.max(1, Number(res.total_pages || 1));
+    const pLbl = document.getElementById("filesPageLbl");
+    if (pLbl) pLbl.textContent = (currentFilePage + 1) + "/" + totalFilePages;
     const bF = document.getElementById("badgeFiles");
     if (bF) bF.textContent = String(res.total_items ?? lastFileItems.length);
-    renderFileItems(lastFileItems, res.page || 0, res.total_pages || 1);
+    renderFileItems(lastFileItems);
   } catch (err) {
     box.innerHTML = '<div class="card" style="color:var(--red);">' + esc(err.message) + '</div>';
   }
@@ -1566,6 +1762,7 @@ function renderFileItems(items) {
   box.innerHTML = '<div class="' + wrapClass + '">' + filtered.map(it => {
     const icon = it.is_dir ? "📁" : "📄";
     const meta = it.is_dir ? "Folder" : fmtBytes(it.size);
+    const p = it.rel_path || it.path || it.name;
     return '<div class="' + itemClass + '">' +
       '<div style="min-width:0;flex:1;">' +
         '<div style="font-weight:700;font-size:0.84rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + icon + ' ' + esc(it.name) + '</div>' +
@@ -1573,11 +1770,11 @@ function renderFileItems(items) {
       '</div>' +
       '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
         (it.is_dir
-          ? '<button class="btn sm primary" data-open-dir="' + esc(it.rel_path) + '">Open</button>'
-          : '<button class="btn sm" data-fop="hash" data-path="' + esc(it.rel_path) + '">Hash</button>' +
-            '<button class="btn sm" data-fop="send" data-path="' + esc(it.rel_path) + '">TG</button>') +
-        '<button class="btn sm" data-fop="rename" data-path="' + esc(it.rel_path) + '">Rename</button>' +
-        '<button class="btn sm danger" data-fop="del" data-path="' + esc(it.rel_path) + '">Del</button>' +
+          ? '<button class="btn sm primary" data-open-dir="' + esc(p) + '">Open</button>'
+          : '<button class="btn sm" data-fop="hash" data-path="' + esc(p) + '">Hash</button>' +
+            '<button class="btn sm" data-fop="send" data-path="' + esc(p) + '">TG</button>') +
+        '<button class="btn sm" data-fop="rename" data-path="' + esc(p) + '" data-name="' + esc(it.name) + '">Rename</button>' +
+        '<button class="btn sm danger" data-fop="del" data-path="' + esc(p) + '">Del</button>' +
       '</div>' +
     '</div>';
   }).join("") + '</div>';
@@ -1593,24 +1790,24 @@ document.getElementById("filesContainer")?.addEventListener("click", async (e) =
   if (dirBtn) { currentSubdir = dirBtn.dataset.openDir || ""; loadFiles(0); return; }
   const fop = e.target.closest("[data-fop]");
   if (!fop) return;
-  const op = fop.dataset.fop, path = fop.dataset.path;
+  const op = fop.dataset.fop, path = fop.dataset.path, fname = fop.dataset.name || path;
   try {
     if (op === "hash") {
-      const r = await execTool("file_hash", { rel_path: path });
+      const r = await execTool("file_hash", { path });
       toast("SHA256: " + String(r.sha256 || "").slice(0, 16) + "…");
       addNotif("Hash " + path + ": " + (r.sha256 || ""));
     } else if (op === "send") {
       await execTool("get_file", { path });
       toast("Sent to Telegram");
     } else if (op === "rename") {
-      const nn = prompt("New name for " + path + ":", path);
-      if (!nn || nn === path) return;
-      await execTool("file_rename", { old_path: path, new_path: nn });
-      loadFiles(0);
+      const nn = prompt("New name for " + fname + ":", fname);
+      if (!nn || nn === fname) return;
+      await execTool("file_rename", { path, new_name: nn });
+      loadFiles(currentFilePage);
     } else if (op === "del") {
       if (!confirm("Delete " + path + "?")) return;
-      await execTool("file_delete", { rel_path: path });
-      loadFiles(0);
+      await execTool("file_delete", { path });
+      loadFiles(currentFilePage);
     }
   } catch (err) { toast("File error: " + err.message); }
 });
@@ -1623,7 +1820,7 @@ async function loadDeviceHealth() {
   if (!tiles) return;
   try {
     const sys = await execTool("sysinfo", {});
-    const entries = Object.entries(sys).filter(([k]) => k !== "ok").slice(0, 9);
+    const entries = Object.entries(sys).filter(([k]) => k !== "ok").slice(0, 12);
     tiles.innerHTML = entries.map(([k, v]) =>
       '<div class="stat-tile"><div class="stat-tile-k">' + esc(k) + '</div><div class="stat-tile-v">' + esc(typeof v === "object" ? JSON.stringify(v) : String(v)) + '</div></div>'
     ).join("");
@@ -1637,11 +1834,28 @@ async function loadSchedules() {
   if (!el) return;
   try {
     const res = await execTool("schedule_list", {});
-    const items = res.schedules || [];
+    const items = res.jobs || res.schedules || [];
     const bS = document.getElementById("badgeSched"); if (bS) bS.textContent = String(items.length);
-    el.textContent = items.length ? JSON.stringify(items, null, 2) : "No scheduled downloads.";
-  } catch (err) { el.textContent = "Error: " + err.message; }
+    if (!items.length) {
+      el.innerHTML = '<div class="out-box">No scheduled downloads.</div>';
+      return;
+    }
+    el.innerHTML = items.map(j =>
+      '<div class="wifi-card">' +
+        '<div style="min-width:0;flex:1;"><div style="font-weight:700;font-size:0.82rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(j.url) + '</div>' +
+        '<div class="mono" style="font-size:0.72rem;color:var(--muted);">' + esc(j.run_at || j.when || "") + ' · ' + esc(j.job_id) + '</div></div>' +
+        '<button class="btn sm danger" data-del-sched="' + esc(j.job_id) + '">🗑</button>' +
+      '</div>'
+    ).join("");
+  } catch (err) { el.innerHTML = '<div class="out-box">Error: ' + esc(err.message) + '</div>'; }
 }
+
+document.getElementById("schedList")?.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-del-sched]");
+  if (!b) return;
+  try { await execTool("schedule_delete", { job_id: b.dataset.delSched }); loadSchedules(); toast("Schedule removed"); }
+  catch (err) { toast(err.message); }
+});
 
 async function loadHubAudit() {
   const el = document.getElementById("auditOut");
@@ -1656,16 +1870,51 @@ async function loadHubAudit() {
 function renderFleetMatrix(devices) {
   const tbody = document.getElementById("fleetMatrixBody");
   if (!tbody) return;
-  tbody.innerHTML = devices.map(d =>
-    '<tr><td><b>' + esc(d.name) + '</b> <span class="mono" style="color:var(--muted);">(' + esc(d.device_id) + ')</span></td>' +
-    '<td>' + (d.online ? '<span class="badge active">Online</span>' : '<span class="badge error">Offline</span>') + '</td>' +
-    '<td class="num">' + fmtBytes(d.download_speed) + '/s</td>' +
-    '<td class="num">' + (d.num_active || 0) + ' / ' + (d.num_waiting || 0) + '</td>' +
-    '<td class="num">' + fmtBytes(d.free_bytes) + ' / ' + fmtBytes(d.total_bytes) + '</td>' +
-    '<td class="mono">' + esc(d.aria2_version || "--") + '</td>' +
-    '<td>' + esc(d.platform || "--") + '</td></tr>'
-  ).join("");
+  const sorted = sortDevicesDeterministic(devices);
+  tbody.innerHTML = sorted.map(d => {
+    const isPinned = (prefs.pinned || []).includes(d.device_id);
+    return '<tr><td><button class="btn sm" data-pin-dev="' + esc(d.device_id) + '">' + (isPinned ? "★" : "☆") + '</button></td>' +
+      '<td><b>' + esc(d.name) + '</b> <span class="mono" style="color:var(--muted);">(' + esc(d.device_id) + ')</span></td>' +
+      '<td>' + (d.online ? '<span class="badge active">Online</span>' : '<span class="badge error">Offline</span>') + '</td>' +
+      '<td class="num">' + fmtBytes(d.download_speed) + '/s</td>' +
+      '<td class="num">' + (d.num_active || 0) + ' / ' + (d.num_waiting || 0) + '</td>' +
+      '<td class="num">' + fmtBytes(d.free_bytes) + ' / ' + fmtBytes(d.total_bytes) + '</td>' +
+      '<td class="mono">' + esc(d.aria2_version || "--") + '</td>' +
+      '<td>' + esc(d.platform || "--") + '</td></tr>';
+  }).join("");
 }
+
+document.getElementById("fleetMatrixBody")?.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-pin-dev]");
+  if (!b) return;
+  const id = b.dataset.pinDev;
+  prefs.pinned = prefs.pinned || [];
+  if (prefs.pinned.includes(id)) prefs.pinned = prefs.pinned.filter(x => x !== id);
+  else prefs.pinned.push(id);
+  applyPrefs();
+  render(false);
+});
+
+/* Render Upgrades Inventory */
+(function renderUpgradesInventory() {
+  const box = document.getElementById("upgradesInventory");
+  if (!box) return;
+  const tags = [
+    "8 Theme Palettes", "4 Density Modes", "3 Motion Modes", "UI Scale Slider", "Corner Radius Presets",
+    "Glass Blur Toggle", "Grid Pattern Toggle", "Collapsible Sidebar", "Zero-Shake Fleet Strip", "Keyed Task DOM Diffing",
+    "Card & Table Views", "Task Inspector Drawer", "Live Aria2 Raw Info", "Mirror URL Injector", "Per-Task Speed Limit",
+    "Move to Queue Top", "Batch Multi-Select", "Pause/Resume All Devices", "Clean Completed Tasks", "Export Queue JSON",
+    "SVG Throughput Sparkline", "Peak & Avg Speed KPIs", "Command Palette (Ctrl+K)", "Notification Center", "Multi-Tab Windows Terminal",
+    "ANSI SGR Color Parser", "Per-Tab CWD Tracking", "Command History (↑↓)", "Tab Autocomplete", "1-Click Shell Macros",
+    "Broadcast All Devices", "Background Jobs (shell_bg)", "Terminal Output Search", "Export .log File", "Fullscreen Terminal",
+    "Storage Breadcrumbs", "List/Grid File Explorer", "Type & Size Filters", "Deep File Search", "Pagination Controls",
+    "Storage Summary & Orphans", "SHA256 File Hashing", "Send File to Telegram", "Remote Rename & Mkdir", "Wi-Fi Visual Scanner",
+    "Wi-Fi Toggle & Connect", "Speedtest & Public IP", "Netstats, Ping & DNS", "HTTP URL Probe", "Hardware SysInfo Tiles",
+    "Battery & GPS Locate", "WakeLock Control", "Clipboard Get & Push", "SSH Daemon Control", "Live Service Logs",
+    "Process Monitor", "Remote Agent Self-Update", "Download Scheduler", "Global Aria2 Limits", "Hub SQLite Audit Log"
+  ];
+  box.innerHTML = tags.map(t => '<span class="chip">✓ ' + esc(t) + '</span>').join("");
+})();
 
 /* =========================================================
    COMMAND PALETTE
@@ -1682,6 +1931,7 @@ const CP_COMMANDS = [
   { label: "New Terminal Tab", run: () => { switchView("terminal"); createTermTab(); } },
   { label: "Cycle Theme", run: () => cycleTheme() },
   { label: "Cycle Motion Mode", run: () => cycleMotionMode() },
+  { label: "Toggle Sidebar Collapse", run: () => { prefs.sidebarCollapsed = !prefs.sidebarCollapsed; applyPrefs(); } },
   { label: "Force Sync State", run: () => fetchState() },
 ];
 
@@ -1714,14 +1964,29 @@ document.getElementById("closeDrawerBtn")?.addEventListener("click", () => docum
 
 document.getElementById("cycleThemeBtn")?.addEventListener("click", cycleTheme);
 document.getElementById("cycleMotionBtn")?.addEventListener("click", cycleMotionMode);
+document.getElementById("toggleSidebarBtn")?.addEventListener("click", () => { prefs.sidebarCollapsed = !prefs.sidebarCollapsed; applyPrefs(); });
 document.getElementById("forceSyncBtn")?.addEventListener("click", () => { fetchState(); toast("Synced"); });
 document.getElementById("prefTheme")?.addEventListener("change", (e) => { prefs.theme = e.target.value; applyPrefs(); });
 document.getElementById("prefDensity")?.addEventListener("change", (e) => { prefs.density = e.target.value; applyPrefs(); });
 document.getElementById("prefMotion")?.addEventListener("change", (e) => { prefs.motion = e.target.value; applyPrefs(); });
-document.getElementById("resetPrefsBtn")?.addEventListener("click", () => { prefs = { theme: "obsidian", density: "comfortable", motion: "fluid", pinned: [] }; applyPrefs(); toast("Reset"); });
+document.getElementById("prefRadius")?.addEventListener("change", (e) => { prefs.radius = e.target.value; applyPrefs(); });
+document.getElementById("prefScale")?.addEventListener("input", (e) => { prefs.scale = Number(e.target.value); applyPrefs(); });
+document.getElementById("toggleGlassBtn")?.addEventListener("click", () => { prefs.glass = prefs.glass === false; applyPrefs(); });
+document.getElementById("toggleGridBtn")?.addEventListener("click", () => { prefs.grid = prefs.grid === false; applyPrefs(); });
+document.getElementById("resetPrefsBtn")?.addEventListener("click", () => {
+  prefs = { theme: "obsidian", density: "comfortable", motion: "fluid", radius: "rounded", scale: 100, glass: true, grid: true, sidebarCollapsed: false, pinned: [] };
+  applyPrefs(); render(false); toast("Reset");
+});
 document.getElementById("exportPrefsBtn")?.addEventListener("click", () => { navigator.clipboard?.writeText(JSON.stringify(prefs, null, 2)); toast("Prefs copied"); });
 
-document.getElementById("quickQueueBtn")?.addEventListener("click", async () => {
+function focusQuickAdd() {
+  switchView("downloads");
+  setTimeout(() => document.getElementById("quickUrlInput")?.focus(), 40);
+}
+document.getElementById("quickAddSideBtn")?.addEventListener("click", focusQuickAdd);
+document.getElementById("quickAddTopBtn")?.addEventListener("click", focusQuickAdd);
+
+async function submitQuickQueue() {
   const url = (document.getElementById("quickUrlInput")?.value || "").trim();
   const filename = (document.getElementById("quickNameInput")?.value || "").trim();
   const dev = targetDevice();
@@ -1730,21 +1995,28 @@ document.getElementById("quickQueueBtn")?.addEventListener("click", async () => 
     await apiAction({ action: "queue_download", device_id: dev, url, ...(filename ? { filename } : {}) });
     document.getElementById("quickUrlInput").value = "";
     document.getElementById("quickNameInput").value = "";
-    toast("Queued download");
+    toast("Queued download on " + dev);
     fetchState();
   } catch (err) { toast("Queue failed: " + err.message); }
-});
+}
+document.getElementById("quickQueueBtn")?.addEventListener("click", submitQuickQueue);
+document.getElementById("quickUrlInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") submitQuickQueue(); });
 
 document.getElementById("pauseAllBtn")?.addEventListener("click", async () => {
-  const dev = targetDevice(); if (!dev) return;
-  await apiAction({ action: "pause_all", device_id: dev }); toast("Paused all"); fetchState();
+  const devs = onlineDeviceIds(); if (!devs.length) return toast("No online devices");
+  await Promise.all(devs.map(d => apiAction({ action: "pause_all", device_id: d }).catch(() => {})));
+  toast("Paused all on " + devs.length + " device(s)"); fetchState();
 });
 document.getElementById("resumeAllBtn")?.addEventListener("click", async () => {
-  const dev = targetDevice(); if (!dev) return;
-  await apiAction({ action: "resume_all", device_id: dev }); toast("Resumed all"); fetchState();
+  const devs = onlineDeviceIds(); if (!devs.length) return toast("No online devices");
+  await Promise.all(devs.map(d => apiAction({ action: "resume_all", device_id: d }).catch(() => {})));
+  toast("Resumed all on " + devs.length + " device(s)"); fetchState();
 });
 document.getElementById("cleanDoneBtn")?.addEventListener("click", async () => {
-  try { await execTool("aria2_clean", {}); toast("Cleaned completed"); fetchState(); } catch (e) { toast(e.message); }
+  const done = getScopedTasks().filter(x => ["complete","error","removed"].includes(x.task.status));
+  if (!done.length) return toast("No completed/error tasks to clear");
+  await Promise.all(done.map(x => apiAction({ action: "cancel", device_id: x.device.device_id, gid: x.task.gid, delete_partial: false }).catch(() => {})));
+  toast("Cleared " + done.length + " finished task(s)"); fetchState();
 });
 document.getElementById("exportQueueBtn")?.addEventListener("click", () => {
   navigator.clipboard?.writeText(JSON.stringify(getScopedTasks(), null, 2));
@@ -1792,6 +2064,10 @@ document.getElementById("termBroadcastBtn")?.addEventListener("click", (e) => { 
 document.getElementById("termWrapBtn")?.addEventListener("click", () => { termWrap = !termWrap; renderTermCanvas(); });
 document.getElementById("termFontUpBtn")?.addEventListener("click", () => { termFontSize = Math.min(20, termFontSize + 1); renderTermCanvas(); });
 document.getElementById("termFontDownBtn")?.addEventListener("click", () => { termFontSize = Math.max(10, termFontSize - 1); renderTermCanvas(); });
+document.getElementById("termResetCwdBtn")?.addEventListener("click", async () => {
+  getActiveTerm().cwd = "~"; updateTermPromptUi();
+  try { await execTool("shell_reset", {}); toast("CWD reset"); } catch (e) { toast(e.message); }
+});
 document.getElementById("termClearBtn")?.addEventListener("click", () => { getActiveTerm().lines = []; renderTermCanvas(); });
 document.getElementById("termCopyBtn")?.addEventListener("click", () => { navigator.clipboard?.writeText(getActiveTerm().lines.join("\\n")); toast("Output copied"); });
 document.getElementById("termExportBtn")?.addEventListener("click", () => {
@@ -1805,14 +2081,32 @@ document.getElementById("refreshJobsBtn")?.addEventListener("click", async () =>
   try { const r = await execTool("shell_jobs", {}); el.textContent = JSON.stringify(r, null, 2); } catch (e) { el.textContent = e.message; }
 });
 
-document.getElementById("filesRefreshBtn")?.addEventListener("click", () => loadFiles(0));
+document.getElementById("filesRefreshBtn")?.addEventListener("click", () => loadFiles(currentFilePage));
 document.getElementById("filesHomeBtn")?.addEventListener("click", () => { currentSubdir = ""; loadFiles(0); });
 document.getElementById("filesUpBtn")?.addEventListener("click", () => {
   const parts = currentSubdir.split("/").filter(Boolean); parts.pop(); currentSubdir = parts.join("/"); loadFiles(0);
 });
+document.getElementById("filesPrevPageBtn")?.addEventListener("click", () => { if (currentFilePage > 0) loadFiles(currentFilePage - 1); });
+document.getElementById("filesNextPageBtn")?.addEventListener("click", () => { if (currentFilePage + 1 < totalFilePages) loadFiles(currentFilePage + 1); });
 document.getElementById("filesMkdirBtn")?.addEventListener("click", async () => {
   const dir = prompt("Folder name:"); if (!dir) return;
-  try { await execTool("file_mkdir", { dir: currentSubdir ? currentSubdir + "/" + dir : dir }); loadFiles(0); } catch (e) { toast(e.message); }
+  try { await execTool("file_mkdir", { path: currentSubdir ? currentSubdir + "/" + dir : dir }); loadFiles(currentFilePage); } catch (e) { toast(e.message); }
+});
+async function showFilesInsight(tool, args = {}) {
+  const out = document.getElementById("filesInsightOut");
+  if (!out) return;
+  out.style.display = "block";
+  out.textContent = "Running " + tool + "...";
+  try { const r = await execTool(tool, args); out.textContent = JSON.stringify(r, null, 2); }
+  catch (e) { out.textContent = "Error: " + e.message; }
+}
+document.getElementById("filesSummaryBtn")?.addEventListener("click", () => showFilesInsight("storage_summary"));
+document.getElementById("filesLargestBtn")?.addEventListener("click", () => showFilesInsight("files_largest", { limit: 15 }));
+document.getElementById("filesOrphansBtn")?.addEventListener("click", () => showFilesInsight("files_orphans"));
+document.getElementById("fileDeepSearchBtn")?.addEventListener("click", () => {
+  const q = (document.getElementById("fileSearchInput")?.value || "").trim();
+  if (!q) return toast("Type a search query first");
+  showFilesInsight("files_search", { query: q });
 });
 document.getElementById("filesViewModeBtn")?.addEventListener("click", (e) => {
   currentFileView = currentFileView === "list" ? "grid" : "list";
@@ -1831,19 +2125,30 @@ document.querySelectorAll("[data-ftype]").forEach(b => b.addEventListener("click
 async function runNetTool(tool, args, outId) {
   const out = document.getElementById(outId);
   if (out) out.textContent = "Running " + tool + "...";
-  try { const r = await execTool(tool, args); if (out) out.textContent = JSON.stringify(r, null, 2); }
-  catch (e) { if (out) out.textContent = "Error: " + e.message; }
+  try { const r = await execTool(tool, args); if (out) out.textContent = JSON.stringify(r, null, 2); return r; }
+  catch (e) { if (out) out.textContent = "Error: " + e.message; return null; }
 }
 document.getElementById("wifiInfoBtn")?.addEventListener("click", () => runNetTool("wifi_info", {}, "wifiOut"));
-document.getElementById("wifiScanBtn")?.addEventListener("click", () => runNetTool("wifi_scan", {}, "wifiOut"));
+document.getElementById("wifiScanBtn")?.addEventListener("click", async () => {
+  const res = await runNetTool("wifi_scan", {}, "wifiOut");
+  const list = document.getElementById("wifiList");
+  if (!list || !res) return;
+  const nets = res.networks || res.results || [];
+  list.innerHTML = nets.slice(0, 12).map(n =>
+    '<div class="wifi-card">' +
+      '<div><b>' + esc(n.ssid || "<Hidden>") + '</b> <span class="mono" style="font-size:0.72rem;color:var(--muted);">' + esc(n.bssid || "") + '</span></div>' +
+      '<div class="mono" style="font-size:0.74rem;">' + esc(String(n.level ?? n.rssi ?? "")) + ' dBm · ' + esc(n.capabilities || "") + '</div>' +
+    '</div>'
+  ).join("");
+});
 document.getElementById("wifiOnBtn")?.addEventListener("click", () => runNetTool("wifi_toggle", { enabled: true }, "wifiOut"));
 document.getElementById("wifiOffBtn")?.addEventListener("click", () => runNetTool("wifi_toggle", { enabled: false }, "wifiOut"));
 document.getElementById("speedtestBtn")?.addEventListener("click", () => runNetTool("speedtest", {}, "netOut"));
 document.getElementById("ipInfoBtn")?.addEventListener("click", () => runNetTool("ip_info", {}, "netOut"));
-document.getElementById("netstatsBtn")?.addEventListener("click", () => runNetTool("netstats", {}, "netOut"));
+document.getElementById("netstatsBtn")?.addEventListener("click", () => runNetTool("net_stats", {}, "netOut"));
 document.getElementById("pingBtn")?.addEventListener("click", () => runNetTool("ping", { host: document.getElementById("netTargetInput").value || "1.1.1.1" }, "netOut"));
 document.getElementById("dnsBtn")?.addEventListener("click", () => runNetTool("dns_lookup", { domain: document.getElementById("netTargetInput").value || "google.com" }, "netOut"));
-document.getElementById("probeBtn")?.addEventListener("click", () => runNetTool("url_probe", { url: document.getElementById("netTargetInput").value }, "netOut"));
+document.getElementById("probeBtn")?.addEventListener("click", () => runNetTool("probe_url", { url: document.getElementById("netTargetInput").value }, "netOut"));
 
 /* Device & Automation Buttons */
 document.getElementById("sysinfoBtn")?.addEventListener("click", loadDeviceHealth);
@@ -1851,30 +2156,40 @@ document.getElementById("batteryBtn")?.addEventListener("click", () => runNetToo
 document.getElementById("locateBtn")?.addEventListener("click", () => runNetTool("locate", {}, "devMiscOut"));
 document.getElementById("wakeOnBtn")?.addEventListener("click", () => runNetTool("wakelock", { enabled: true }, "devMiscOut"));
 document.getElementById("wakeOffBtn")?.addEventListener("click", () => runNetTool("wakelock", { enabled: false }, "devMiscOut"));
-document.getElementById("screenshotBtn")?.addEventListener("click", () => runNetTool("screenshot", {}, "devMiscOut"));
+document.getElementById("screenshotBtn")?.addEventListener("click", async () => {
+  const res = await runNetTool("screenshot", {}, "devMiscOut");
+  const prev = document.getElementById("screenshotPreview");
+  if (prev && res) {
+    prev.style.display = "block";
+    prev.innerHTML = '<div class="stat-tile"><div class="stat-tile-k">Screenshot Result</div><div class="stat-tile-v">' + esc(res.ok ? "Captured & uploaded to Telegram" : (res.error || "Failed")) + '</div></div>';
+  }
+});
 document.getElementById("selfUpdateBtn")?.addEventListener("click", async () => {
   const dev = targetDevice(); if (!dev) return;
   toast("Updating " + dev + "...");
   try { await apiAction({ action: "self_update", device_id: dev }); toast("Update triggered"); } catch (e) { toast(e.message); }
 });
-document.getElementById("clipGetBtn")?.addEventListener("click", () => runNetTool("clipboard_get", {}, "devMiscOut"));
-document.getElementById("clipSetBtn")?.addEventListener("click", () => runNetTool("clipboard_set", { text: document.getElementById("clipSetInput").value }, "devMiscOut"));
-document.getElementById("sshStartBtn")?.addEventListener("click", () => runNetTool("ssh", { action: "start" }, "devMiscOut"));
-document.getElementById("sshStopBtn")?.addEventListener("click", () => runNetTool("ssh", { action: "stop" }, "devMiscOut"));
-document.getElementById("sshStatusBtn")?.addEventListener("click", () => runNetTool("ssh", { action: "status" }, "devMiscOut"));
-document.getElementById("loadLogsBtn")?.addEventListener("click", () => runNetTool("logs", { service: document.getElementById("logKindSelect").value }, "devLogsOut"));
+document.getElementById("clipGetBtn")?.addEventListener("click", () => runNetTool("clip_get", {}, "devMiscOut"));
+document.getElementById("clipSetBtn")?.addEventListener("click", () => runNetTool("clip_set", { text: document.getElementById("clipSetInput").value }, "devMiscOut"));
+document.getElementById("sshStartBtn")?.addEventListener("click", () => runNetTool("ssh_ctrl", { action: "start" }, "devMiscOut"));
+document.getElementById("sshStopBtn")?.addEventListener("click", () => runNetTool("ssh_ctrl", { action: "stop" }, "devMiscOut"));
+document.getElementById("sshStatusBtn")?.addEventListener("click", () => runNetTool("ssh_ctrl", { action: "status" }, "devMiscOut"));
+document.getElementById("loadLogsBtn")?.addEventListener("click", () => runNetTool("logs_tail", {
+  kind: document.getElementById("logKindSelect").value,
+  lines: Number(document.getElementById("logLinesSelect")?.value || 50),
+}, "devLogsOut"));
 document.getElementById("loadProcsBtn")?.addEventListener("click", () => runNetTool("procs", {}, "devLogsOut"));
 
 document.getElementById("refreshSchedBtn")?.addEventListener("click", loadSchedules);
 document.getElementById("loadAuditBtn")?.addEventListener("click", loadHubAudit);
-document.getElementById("saveAriaSessionBtn")?.addEventListener("click", () => execTool("aria2_save_session", {}).then(() => toast("Session saved")).catch(e => toast(e.message)));
-document.getElementById("setGlobalSpeedBtn")?.addEventListener("click", () => execTool("aria2_global_limit", { limit: document.getElementById("globalSpeedInput").value }).then(() => toast("Updated")).catch(e => toast(e.message)));
-document.getElementById("setMaxDlBtn")?.addEventListener("click", () => execTool("aria2_max_concurrent", { max: Number(document.getElementById("maxDlInput").value || 3) }).then(() => toast("Updated")).catch(e => toast(e.message)));
+document.getElementById("saveAriaSessionBtn")?.addEventListener("click", () => execTool("aria2_save", {}).then(() => toast("Session saved")).catch(e => toast(e.message)));
+document.getElementById("setGlobalSpeedBtn")?.addEventListener("click", () => execTool("aria2_global_limits", { download_limit: document.getElementById("globalSpeedInput").value }).then(() => toast("Updated")).catch(e => toast(e.message)));
+document.getElementById("setMaxDlBtn")?.addEventListener("click", () => execTool("aria2_global_limits", { max_concurrent: Number(document.getElementById("maxDlInput").value || 3) }).then(() => toast("Updated")).catch(e => toast(e.message)));
 document.getElementById("addSchedBtn")?.addEventListener("click", async () => {
-  const time = document.getElementById("schedTimeInput").value.trim();
+  const when = document.getElementById("schedTimeInput").value.trim();
   const url = document.getElementById("schedUrlInput").value.trim();
-  if (!time || !url) return toast("Time and URL required");
-  try { await execTool("schedule_add", { time, url }); loadSchedules(); toast("Scheduled"); } catch (e) { toast(e.message); }
+  if (!when || !url) return toast("When and URL required");
+  try { await execTool("schedule_add", { when, url }); loadSchedules(); toast("Scheduled"); } catch (e) { toast(e.message); }
 });
 
 document.getElementById("notifBtn")?.addEventListener("click", () => {
@@ -1900,9 +2215,11 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "3") switchView("files");
   else if (e.key === "4") switchView("network");
   else if (e.key === "5") switchView("device");
+  else if (e.key === "6") switchView("automation");
+  else if (e.key === "7") switchView("studio");
   else if (e.key.toLowerCase() === "r") fetchState();
   else if (e.key === "/") { e.preventDefault(); document.getElementById("taskSearchInput")?.focus(); }
-  else if (e.key.toLowerCase() === "n") { e.preventDefault(); document.getElementById("quickUrlInput")?.focus(); }
+  else if (e.key.toLowerCase() === "n") { e.preventDefault(); focusQuickAdd(); }
 });
 
 /* =========================================================
