@@ -1,6 +1,6 @@
 /** Telegram bot command menu registration and interactive Control Center keyboards. */
 
-import type { InlineMarkup } from "./renderer.js";
+import type { InlineButton, InlineMarkup } from "./renderer.js";
 import type { TelegramBotCommand } from "./telegram.js";
 
 /** Native Telegram menu commands registered via setMyCommands. */
@@ -48,6 +48,7 @@ export const BOT_COMMANDS: TelegramBotCommand[] = [
   { command: "ssh", description: "🔑 Control Termux sshd (start/stop/status)" },
   { command: "schedule", description: "⏰ Schedule download (<time> <url>)" },
   { command: "schedules", description: "🗓 View or cancel scheduled jobs" },
+  { command: "update", description: "🔄 Pull git updates & restart device(s)" },
   { command: "audit", description: "🛡 Recent bot command audit trail" },
   { command: "help", description: "❓ Full command & syntax reference" },
 ];
@@ -56,6 +57,7 @@ export function renderControlCenter(
   tab: string,
   deviceId: string | null,
   onlineCount: number,
+  liveUrl?: string,
 ): { text: string; keyboard: InlineMarkup } {
   const target = deviceId ?? "none";
   const header =
@@ -166,6 +168,10 @@ export function renderControlCenter(
             { text: "🧾 Bot Logs", callback_data: `x|${target}|logs_bot` },
             { text: "🧾 Aria2 Logs", callback_data: `x|${target}|logs_aria2` },
           ],
+          [
+            { text: "🔄 Update This Device", callback_data: `x|${target}|self_update` },
+            { text: "🔄 Update All Devices", callback_data: "x|all|self_update_all" },
+          ],
           [{ text: "⬅ Main Menu", callback_data: "m|main" }],
         ],
       },
@@ -197,23 +203,28 @@ export function renderControlCenter(
     };
   }
 
+  const mainRows: InlineButton[][] = [
+    [
+      { text: "📥 Downloads", callback_data: "m|dl" },
+      { text: "📶 Wi-Fi & Net", callback_data: "m|wifi" },
+    ],
+    [
+      { text: "💾 Storage Sorter", callback_data: "m|stor" },
+      { text: "📱 Device & Power", callback_data: "m|dev" },
+    ],
+    [
+      { text: "⏰ Scheduler & Tools", callback_data: "m|tools" },
+      { text: "📱 Switch Device", callback_data: "m|devices" },
+    ],
+  ];
+  if (liveUrl) {
+    mainRows.unshift([{ text: "📊 Live View Dashboard", url: liveUrl }]);
+  }
+
   return {
     text: `${header}\nChoose a category below or use the <b>Menu</b> button next to the message box.`,
     keyboard: {
-      inline_keyboard: [
-        [
-          { text: "📥 Downloads", callback_data: "m|dl" },
-          { text: "📶 Wi-Fi & Net", callback_data: "m|wifi" },
-        ],
-        [
-          { text: "💾 Storage Sorter", callback_data: "m|stor" },
-          { text: "📱 Device & Power", callback_data: "m|dev" },
-        ],
-        [
-          { text: "⏰ Scheduler & Tools", callback_data: "m|tools" },
-          { text: "📱 Switch Device", callback_data: "m|devices" },
-        ],
-      ],
+      inline_keyboard: mainRows,
     },
   };
 }

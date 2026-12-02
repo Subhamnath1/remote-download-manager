@@ -8,6 +8,7 @@ import logging
 import platform
 import shutil
 import signal
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,7 +19,7 @@ import httpx
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import WebSocketException
 
-from config.settings import Settings, configure_logging, load_settings
+from config.settings import PROJECT_ROOT, Settings, configure_logging, load_settings
 from core.device_tools import DeviceTools
 from core.download_service import DownloadService
 from core.exceptions import DownloadManagerError, RPCConnectionError
@@ -95,6 +96,43 @@ class DeviceAgent:
         self._wake_event = asyncio.Event()
         self._last_low_disk_alert = 0.0
         self._last_low_bat_alert = 0.0
+        self._live_until = 0.0
+        self._stop_event: asyncio.Event | None = None
+        self.restart_requested = False
+        self._git_commit: str | None = None
+
+    @property
+    def _update_marker_path(self) -> Path:
+        return self._settings.state_db_path.parent / "just_updated.json"
+
+    async def _run_local_cmd(self, *args: str, timeout: float = 90.0) -> tuple[int, str]:
+        proc = await asyncio.create_subprocess_exec(
+            *args,
+            cwd=str(PROJECT_ROOT),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        try:
+            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+            return int(proc.returncode or 0), stdout.decode("utf-8", errors="replace").strip()
+        except asyncio.TimeoutError:
+            try:
+                proc.kill()
+                await proc.wait()
+            except ProcessLookupError:
+                pass
+            return 124, f"Timed out running {' '.join(args)}"
+
+    async def _get_git_commit(self) -> str:
+        if self._git_commit:
+            return self._git_commit
+        if not (PROJECT_ROOT / ".git").exists():
+            return "nogit"
+        rc, out = await self._run_local_cmd("git", "rev-parse", "--short", "HEAD", timeout=5.0)
+        if rc == 0 and out:
+            self._git_commit = out.splitlines()[0].strip()
+            return self._git_commit
+        return "unknown"
 
     def wake(self) -> None:
         """Trigger an immediate local poll & heartbeat."""
@@ -127,6 +165,7 @@ class DeviceAgent:
             "num_active": stats.num_active if stats else 0,
             "num_waiting": stats.num_waiting if stats else 0,
             "num_stopped": stats.num_stopped if stats else 0,
+            "git_commit": await self._get_git_commit(),
         }
         return device_dto, tasks
 
@@ -292,6 +331,7 @@ class DeviceAgent:
                 0,
                 result={"ok": self._scheduler.delete_job(str(a.get("job_id", ""))), "job_id": str(a.get("job_id", ""))},
             ),
+            "self_update": self._tool_self_update,
         }
 
         fn = handlers.get(tool_name)
@@ -367,6 +407,68 @@ class DeviceAgent:
         run_at = parse_schedule_time(str(args.get("when", "")))
         job = self._scheduler.add_job(str(args["url"]), run_at)
         return {"ok": True, "job": {"job_id": job.job_id, "url": job.url, "run_at": job.run_at}}
+
+    async def _tool_self_update(self, args: dict[str, Any]) -> dict[str, Any]:
+        if not (PROJECT_ROOT / ".git").exists():
+            return {"ok": False, "error": "Installation is not a git repository."}
+
+        _, from_commit = await self._run_local_cmd("git", "rev-parse", "--short", "HEAD", timeout=5.0)
+        rc, pull_out = await self._run_local_cmd("git", "pull", "--ff-only", timeout=45.0)
+        if rc != 0:
+            return {"ok": False, "error": f"git pull failed: {pull_out[-800:]}"}
+
+        if "already up to date" in pull_out.lower() and not args.get("force"):
+            return {
+                "ok": True,
+                "updated": False,
+                "commit": from_commit or "unknown",
+                "message": "Already up to date.",
+            }
+
+        scripts_dir = PROJECT_ROOT / "scripts"
+        if scripts_dir.is_dir():
+            for sh in scripts_dir.glob("*.sh"):
+                try:
+                    sh.chmod(sh.stat().st_mode | 0o111)
+                except OSError:
+                    pass
+
+        _, changed = await self._run_local_cmd(
+            "git", "diff", "--name-only", from_commit or "HEAD~1", "HEAD", timeout=10.0
+        )
+        if "pyproject.toml" in changed or args.get("deps"):
+            pip_rc, pip_out = await self._run_local_cmd(
+                sys.executable, "-m", "pip", "install", "--upgrade", "-e", str(PROJECT_ROOT),
+                timeout=120.0,
+            )
+            if pip_rc != 0:
+                return {"ok": False, "error": f"pip upgrade failed: {pip_out[-800:]}"}
+
+        _, to_commit = await self._run_local_cmd("git", "rev-parse", "--short", "HEAD", timeout=5.0)
+        self._git_commit = to_commit or self._git_commit
+        try:
+            self._update_marker_path.parent.mkdir(parents=True, exist_ok=True)
+            self._update_marker_path.write_text(
+                json.dumps({"from_commit": from_commit, "to_commit": to_commit}),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+
+        self.restart_requested = True
+        if self._stop_event is not None:
+            loop = asyncio.get_running_loop()
+            loop.call_later(0.4, self._stop_event.set)
+            loop.call_later(0.4, self.wake)
+
+        return {
+            "ok": True,
+            "updated": True,
+            "restarting": True,
+            "from_commit": from_commit,
+            "to_commit": to_commit,
+            "summary": pull_out[-500:],
+        }
 
     def detect_task_events(self, tasks: list[DownloadTask], now: float | None = None) -> list[dict[str, Any]]:
         """Detect newly completed, failed, or stalled downloads since the last poll."""
@@ -502,6 +604,7 @@ class DeviceAgent:
         if not self._settings.cloudflare_hub_ws_url or not self._settings.device_auth_token:
             raise ValueError("CLOUDFLARE_HUB_WS_URL and DEVICE_AUTH_TOKEN must be configured")
 
+        self._stop_event = stop_event
         ws_url = build_ws_url(
             self._settings.cloudflare_hub_ws_url,
             self._settings.device_id,
@@ -520,15 +623,21 @@ class DeviceAgent:
                 ) as ws:
                     backoff = 2
                     device_dto, tasks = await self.collect_snapshot()
-                    await ws.send(
-                        json.dumps(
-                            {
-                                "type": "hello",
-                                "device": device_dto,
-                                "tasks": [task_to_dto(t) for t in tasks],
-                            }
-                        )
-                    )
+                    hello_payload: dict[str, Any] = {
+                        "type": "hello",
+                        "device": device_dto,
+                        "tasks": [task_to_dto(t) for t in tasks],
+                    }
+                    if self._update_marker_path.exists():
+                        try:
+                            hello_payload["just_updated"] = json.loads(
+                                self._update_marker_path.read_text(encoding="utf-8")
+                            )
+                        except (OSError, json.JSONDecodeError):
+                            pass
+                        finally:
+                            self._update_marker_path.unlink(missing_ok=True)
+                    await ws.send(json.dumps(hello_payload))
                     logger.info("Connected to Cloudflare Hub as '%s'", self._settings.device_id)
 
                     recv_task = asyncio.create_task(self._recv_loop(ws, stop_event))
@@ -560,9 +669,22 @@ class DeviceAgent:
         while not stop_event.is_set():
             raw = await ws.recv()
             msg = json.loads(raw)
-            if msg.get("type") == "rpc":
+            msg_type = msg.get("type")
+            if msg_type == "rpc":
                 resp = await self.handle_rpc_command(msg)
                 await ws.send(json.dumps(resp))
+            elif msg_type == "set_live_mode":
+                if msg.get("enabled"):
+                    ttl = float(msg.get("ttl_seconds", 45))
+                    self._live_until = time.monotonic() + max(5.0, min(120.0, ttl))
+                    self.wake()
+                else:
+                    self._live_until = 0.0
+
+    def _next_poll_interval(self, has_active: bool) -> float:
+        if time.monotonic() < self._live_until:
+            return 1.0
+        return self._settings.poll_interval_active if has_active else self._settings.poll_interval_idle
 
     async def _heartbeat_loop(self, ws: Any, stop_event: asyncio.Event) -> None:
         while not stop_event.is_set():
@@ -582,11 +704,7 @@ class DeviceAgent:
                 )
             )
             has_active = any(t.status in {TaskStatus.ACTIVE, TaskStatus.WAITING} for t in tasks)
-            interval = (
-                self._settings.poll_interval_active
-                if has_active
-                else self._settings.poll_interval_idle
-            )
+            interval = self._next_poll_interval(has_active)
             await self._wait_next(stop_event, interval)
 
     async def _wait_next(self, stop_event: asyncio.Event, timeout: float) -> None:
@@ -623,7 +741,7 @@ async def _run_agent_async(settings: Settings) -> int:
         await service.safe_save_session()
         await rpc.aclose()
         scheduler.close()
-    return 0
+    return 42 if agent.restart_requested else 0
 
 
 def run_agent(settings: Settings | None = None) -> int:

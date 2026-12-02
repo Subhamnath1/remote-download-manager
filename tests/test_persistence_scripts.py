@@ -402,13 +402,15 @@ def test_install_24x7_idempotent_and_configures_all_layers(tmp_path: Path) -> No
         subprocess.run([str(proj / "scripts" / "stop_all.sh")], env=env, timeout=15)
 
 
-def test_main_ignores_sighup() -> None:
+def test_main_ignores_sighup(monkeypatch) -> None:
     import main as app_main
+    from config.settings import ConfigError
 
+    monkeypatch.setattr(app_main, "load_settings", lambda: (_ for _ in ()).throw(ConfigError("no env")))
     prev = signal.getsignal(signal.SIGHUP)
     try:
-        # Calling main() with missing .env exits cleanly with code 2 after setting SIGHUP
-        app_main.main()
+        rc = app_main.main()
+        assert rc == 2
         assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
     finally:
         signal.signal(signal.SIGHUP, prev)

@@ -5,7 +5,8 @@ import type { DownloadTaskDTO, StoredDevice, TaskStatus } from "./types.js";
 
 export interface InlineButton {
   text: string;
-  callback_data: string;
+  callback_data?: string;
+  url?: string;
 }
 
 export interface InlineMarkup {
@@ -72,44 +73,55 @@ export function computeEta(task: DownloadTaskDTO): number | null {
   return Math.floor(remaining / task.download_speed);
 }
 
-export function buildTaskKeyboard(deviceId: string, task: DownloadTaskDTO): InlineMarkup | undefined {
+export function buildTaskKeyboard(
+  deviceId: string,
+  task: DownloadTaskDTO,
+  liveUrl?: string,
+): InlineMarkup | undefined {
+  const liveRow: InlineButton[] | null = liveUrl
+    ? [{ text: "📊 Live View", url: liveUrl }]
+    : null;
+
   if (task.status === "active" || task.status === "waiting") {
-    return {
-      inline_keyboard: [
-        [
-          { text: "⏸ Pause", callback_data: encodeTaskCallback("p", deviceId, task.gid) },
-          { text: "🔄 Refresh", callback_data: encodeTaskCallback("f", deviceId, task.gid) },
-        ],
-        [
-          { text: "🔗 Update Link", callback_data: encodeTaskCallback("u", deviceId, task.gid) },
-          { text: "✖ Cancel", callback_data: encodeTaskCallback("ca", deviceId, task.gid) },
-        ],
+    const rows: InlineButton[][] = [
+      [
+        { text: "⏸ Pause", callback_data: encodeTaskCallback("p", deviceId, task.gid) },
+        { text: "🔄 Refresh", callback_data: encodeTaskCallback("f", deviceId, task.gid) },
       ],
-    };
+      [
+        { text: "🔗 Update Link", callback_data: encodeTaskCallback("u", deviceId, task.gid) },
+        { text: "✖ Cancel", callback_data: encodeTaskCallback("ca", deviceId, task.gid) },
+      ],
+    ];
+    if (liveRow) rows.push(liveRow);
+    return { inline_keyboard: rows };
   }
   if (task.status === "paused") {
-    return {
-      inline_keyboard: [
-        [
-          { text: "▶ Resume", callback_data: encodeTaskCallback("r", deviceId, task.gid) },
-          { text: "🔄 Refresh", callback_data: encodeTaskCallback("f", deviceId, task.gid) },
-        ],
-        [
-          { text: "🔗 Update Link", callback_data: encodeTaskCallback("u", deviceId, task.gid) },
-          { text: "✖ Cancel", callback_data: encodeTaskCallback("ca", deviceId, task.gid) },
-        ],
+    const rows: InlineButton[][] = [
+      [
+        { text: "▶ Resume", callback_data: encodeTaskCallback("r", deviceId, task.gid) },
+        { text: "🔄 Refresh", callback_data: encodeTaskCallback("f", deviceId, task.gid) },
       ],
-    };
+      [
+        { text: "🔗 Update Link", callback_data: encodeTaskCallback("u", deviceId, task.gid) },
+        { text: "✖ Cancel", callback_data: encodeTaskCallback("ca", deviceId, task.gid) },
+      ],
+    ];
+    if (liveRow) rows.push(liveRow);
+    return { inline_keyboard: rows };
   }
   if (task.status === "error") {
-    return {
-      inline_keyboard: [
-        [
-          { text: "🔗 Update Link", callback_data: encodeTaskCallback("u", deviceId, task.gid) },
-          { text: "🗑 Remove", callback_data: encodeTaskCallback("ck", deviceId, task.gid) },
-        ],
+    const rows: InlineButton[][] = [
+      [
+        { text: "🔗 Update Link", callback_data: encodeTaskCallback("u", deviceId, task.gid) },
+        { text: "🗑 Remove", callback_data: encodeTaskCallback("ck", deviceId, task.gid) },
       ],
-    };
+    ];
+    if (liveRow) rows.push(liveRow);
+    return { inline_keyboard: rows };
+  }
+  if (liveRow) {
+    return { inline_keyboard: [liveRow] };
   }
   return undefined;
 }
@@ -129,6 +141,7 @@ export function buildCancelConfirmKeyboard(deviceId: string, gid: string): Inlin
 export function renderTaskCard(
   deviceId: string,
   task: DownloadTaskDTO,
+  liveUrl?: string,
 ): { text: string; hash: string; keyboard?: InlineMarkup } {
   const badge = STATUS_BADGES[task.status] ?? task.status;
   const pct = computePercent(task);
@@ -161,13 +174,14 @@ export function renderTaskCard(
   }
 
   const text = lines.join("\n");
-  const hash = simpleHash(`${text}|${task.status}`);
-  return { text, hash, keyboard: buildTaskKeyboard(deviceId, task) };
+  const hash = simpleHash(`${text}|${task.status}|${liveUrl ?? ""}`);
+  return { text, hash, keyboard: buildTaskKeyboard(deviceId, task, liveUrl) };
 }
 
 export function renderDevicesList(
   devices: StoredDevice[],
   defaultDeviceId: string | null,
+  liveUrl?: string,
 ): { text: string; keyboard: InlineMarkup } {
   if (devices.length === 0) {
     return {
@@ -191,15 +205,26 @@ export function renderDevicesList(
       rows.push([
         { text: `⭐ Default: ${dev.device_id}`, callback_data: `df|${dev.device_id}` },
         { text: `📊 Status`, callback_data: `ds|${dev.device_id}` },
+        { text: `🔄 Update`, callback_data: `x|${dev.device_id}|self_update` },
       ]);
     }
   }
 
+  if (onlineCount(devices) > 1) {
+    rows.push([{ text: "🔄 Update All Online Devices", callback_data: "x|all|self_update_all" }]);
+  }
+  if (liveUrl) {
+    rows.push([{ text: "📊 Open Live View", url: liveUrl }]);
+  }
   if (defaultDeviceId) {
     rows.push([{ text: "🔄 Clear Default (Ask Each Time)", callback_data: "df|" }]);
   }
 
   return { text: lines.join("\n"), keyboard: { inline_keyboard: rows } };
+}
+
+function onlineCount(devices: StoredDevice[]): number {
+  return devices.filter((d) => d.online === 1).length;
 }
 
 export function renderDevicePicker(

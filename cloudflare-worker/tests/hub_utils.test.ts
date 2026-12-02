@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { BOT_COMMANDS, renderControlCenter } from "../src/commands_catalog.js";
 import { formatStorageBrowser, formatWifiScan } from "../src/feature_handlers.js";
+import { renderLiveViewHtml } from "../src/live_ui.js";
 import {
   buildTaskKeyboard,
   formatBytes,
@@ -140,4 +141,40 @@ test("formatStorageBrowser and formatWifiScan build compact callbacks", () => {
   );
   assert.deepEqual(saved, ["Home_5G"]);
   assert.equal(scan.keyboard.inline_keyboard[0][0].callback_data, "wc|phone-1|0");
+});
+
+test("Live View URL button, /update command, and Live View HTML render cleanly", () => {
+  const task: DownloadTaskDTO = {
+    gid: "live123",
+    status: "active",
+    filename: "debian.iso",
+    total_length: 1000,
+    completed_length: 250,
+    download_speed: 500,
+    upload_speed: 0,
+    connections: 4,
+    dir_path: "/dl",
+    file_path: "/dl/debian.iso",
+  };
+  const liveUrl = "https://hub.example.workers.dev/live?t=abc&d=phone-1&g=live123";
+  const card = renderTaskCard("phone-1", task, liveUrl);
+  assert.ok(card.keyboard);
+  const rows = card.keyboard.inline_keyboard;
+  assert.equal(rows[rows.length - 1][0].text, "📊 Live View");
+  assert.equal(rows[rows.length - 1][0].url, liveUrl);
+
+  const mainMenu = renderControlCenter("main", "phone-1", 1, liveUrl);
+  assert.equal(mainMenu.keyboard.inline_keyboard[0][0].url, liveUrl);
+  assert.ok(BOT_COMMANDS.some((c) => c.command === "update"));
+
+  const devMenu = renderControlCenter("dev", "phone-1", 1, liveUrl);
+  assert.ok(
+    devMenu.keyboard.inline_keyboard.flat().some((b) => b.callback_data === "x|phone-1|self_update"),
+  );
+
+  const html = renderLiveViewHtml({ token: "tok123", initialDevice: "phone-1", initialGid: "live123" });
+  assert.match(html, /Live Download View/);
+  assert.match(html, /\/ws\/live/);
+  assert.match(html, /\/api\/live\/action/);
+  assert.match(html, /self_update/);
 });

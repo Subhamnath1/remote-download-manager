@@ -34,6 +34,15 @@ export default {
       return hub.fetch(new Request(new URL("/internal/health", url.origin)));
     }
 
+    if (
+      url.pathname === "/live" ||
+      url.pathname === "/ws/live" ||
+      url.pathname === "/api/live/state" ||
+      url.pathname === "/api/live/action"
+    ) {
+      return hub.fetch(request);
+    }
+
     if (url.pathname === "/ws/device") {
       const token = extractBearerOrQueryToken(request, url);
       if (!env.DEVICE_AUTH_TOKEN || !constantTimeEqual(token, env.DEVICE_AUTH_TOKEN)) {

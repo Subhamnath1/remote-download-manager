@@ -38,6 +38,7 @@ export interface DeviceMetricsDTO {
   num_active: number;
   num_waiting: number;
   num_stopped: number;
+  git_commit?: string;
 }
 
 export type AgentInboundMessage =
@@ -45,6 +46,7 @@ export type AgentInboundMessage =
       type: "hello";
       device: DeviceMetricsDTO;
       tasks: DownloadTaskDTO[];
+      just_updated?: { from_commit?: string; to_commit?: string };
     }
   | {
       type: "heartbeat";
@@ -107,6 +109,11 @@ export type HubOutboundCommand =
   | {
       type: "ack";
       ts: number;
+    }
+  | {
+      type: "set_live_mode";
+      enabled: boolean;
+      ttl_seconds?: number;
     };
 
 export interface StoredDevice {

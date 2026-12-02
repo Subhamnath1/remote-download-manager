@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import time
 from pathlib import Path
 
@@ -134,3 +136,58 @@ async def test_agent_rpc_and_event_detection(tmp_path: Path, monkeypatch: pytest
     done_events = agent.detect_task_events(stub.tasks, now=base_ts + 80)
     assert len(done_events) == 1
     assert done_events[0]["event"] == "completed"
+
+
+async def test_agent_live_mode_interval_and_self_update(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "CLOUDFLARE_HUB_WS_URL=wss://hub.example.workers.dev/ws/device\n"
+        "DEVICE_AUTH_TOKEN=devsecret\n"
+        "DEVICE_ID=phone-1\n"
+        "ARIA2_RPC_SECRET=aria2sec\n"
+        "POLL_INTERVAL_ACTIVE=3.0\n"
+        "POLL_INTERVAL_IDLE=15.0\n",
+        encoding="utf-8",
+    )
+    for var in ("CLOUDFLARE_HUB_WS_URL", "DEVICE_AUTH_TOKEN", "DEVICE_ID", "ARIA2_RPC_SECRET"):
+        monkeypatch.delenv(var, raising=False)
+
+    cfg = load_settings(env_file=env_file, base_dir=tmp_path)
+    stub = _StubService()
+    agent = DeviceAgent(settings=cfg, service=stub)  # type: ignore[arg-type]
+    agent._stop_event = asyncio.Event()
+
+    # Normal intervals vs live-mode 1.0s interval
+    assert agent._next_poll_interval(has_active=False) == 15.0
+    assert agent._next_poll_interval(has_active=True) == 3.0
+    agent._live_until = time.monotonic() + 30.0
+    assert agent._next_poll_interval(has_active=False) == 1.0
+
+    # Mock git pull -> updated
+    calls: list[tuple[str, ...]] = []
+
+    async def fake_run(*args: str, timeout: float = 90.0):
+        calls.append(args)
+        if args[:3] == ("git", "rev-parse", "--short"):
+            return 0, "abc1234" if len(calls) == 1 else "def5678"
+        if args[:2] == ("git", "pull"):
+            return 0, "Updating abc1234..def5678\nFast-forward"
+        if args[:2] == ("git", "diff"):
+            return 0, "agent/client.py"
+        return 0, ""
+
+    monkeypatch.setattr(agent, "_run_local_cmd", fake_run)
+    res = await agent.handle_rpc_command(
+        {"type": "rpc", "request_id": "u1", "action": "exec_tool", "payload": {"tool": "self_update", "args": {}}}
+    )
+    assert res["ok"] is True
+    assert res["data"]["updated"] is True
+    assert res["data"]["from_commit"] == "abc1234"
+    assert res["data"]["to_commit"] == "def5678"
+    assert agent.restart_requested is True
+    assert agent._update_marker_path.exists()
+    marker = json.loads(agent._update_marker_path.read_text(encoding="utf-8"))
+    assert marker == {"from_commit": "abc1234", "to_commit": "def5678"}
+
+    await asyncio.sleep(0.5)
+    assert agent._stop_event.is_set()

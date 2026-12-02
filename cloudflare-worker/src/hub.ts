@@ -11,6 +11,7 @@ import {
   formatWifiScan,
   type FileItemDTO,
 } from "./feature_handlers.js";
+import { renderLiveViewHtml } from "./live_ui.js";
 import {
   buildCancelConfirmKeyboard,
   escapeHtml,
@@ -117,8 +118,138 @@ export class DeviceHub extends DurableObject<Env> {
         action TEXT NOT NULL,
         detail TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS device_snapshots (
+        device_id TEXT PRIMARY KEY,
+        tasks_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
     `);
     this.schemaReady = true;
+  }
+
+  private setMeta(key: string, value: string): void {
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+      key,
+      value,
+    );
+  }
+
+  private getMeta(key: string): string | null {
+    const row = this.ctx.storage.sql
+      .exec("SELECT value FROM meta WHERE key = ?", key)
+      .toArray()[0];
+    return row ? String(row.value) : null;
+  }
+
+  private recordOrigin(origin: string): void {
+    if (!origin || origin === "null") return;
+    const normalized = origin.replace(/^ws(s?):\/\//i, "http$1://");
+    if (normalized.startsWith("http://") || normalized.startsWith("https://")) {
+      if (this.getMeta("public_origin") !== normalized) {
+        this.setMeta("public_origin", normalized);
+      }
+    }
+  }
+
+  private async getLiveToken(): Promise<string> {
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+      "raw",
+      enc.encode(this.env.DEVICE_AUTH_TOKEN || "fallback-key"),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const sig = await crypto.subtle.sign("HMAC", key, enc.encode("rdm-live-view-v1"));
+    return Array.from(new Uint8Array(sig))
+      .slice(0, 16)
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  private async verifyLiveToken(candidate: string): Promise<boolean> {
+    if (!candidate) return false;
+    const expected = await this.getLiveToken();
+    if (candidate.length !== expected.length) return false;
+    let diff = 0;
+    for (let i = 0; i < expected.length; i += 1) {
+      diff |= candidate.charCodeAt(i) ^ expected.charCodeAt(i);
+    }
+    return diff === 0;
+  }
+
+  private async buildLiveUrl(deviceId?: string, gid?: string): Promise<string | undefined> {
+    const origin = this.getMeta("public_origin");
+    if (!origin) return undefined;
+    const token = await this.getLiveToken();
+    const params = new URLSearchParams({ t: token });
+    if (deviceId) params.set("d", deviceId);
+    if (gid) params.set("g", gid);
+    return `${origin}/live?${params.toString()}`;
+  }
+
+  private getLiveStatePayload(): {
+    devices: StoredDevice[];
+    snapshots: Record<string, DownloadTaskDTO[]>;
+  } {
+    const devices = this.listDevices();
+    const snapshots: Record<string, DownloadTaskDTO[]> = {};
+    const rows = this.ctx.storage.sql
+      .exec("SELECT device_id, tasks_json FROM device_snapshots")
+      .toArray();
+    for (const r of rows) {
+      try {
+        snapshots[String(r.device_id)] = JSON.parse(String(r.tasks_json)) as DownloadTaskDTO[];
+      } catch {
+        snapshots[String(r.device_id)] = [];
+      }
+    }
+    return { devices, snapshots };
+  }
+
+  private saveDeviceSnapshot(deviceId: string, tasks: DownloadTaskDTO[]): void {
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO device_snapshots (device_id, tasks_json, updated_at) VALUES (?, ?, ?)",
+      deviceId,
+      JSON.stringify(tasks),
+      Date.now(),
+    );
+  }
+
+  private broadcastLiveState(): void {
+    const viewers = this.ctx.getWebSockets("live-viewer");
+    if (viewers.length === 0) return;
+    const payload = JSON.stringify(this.getLiveStatePayload());
+    for (const ws of viewers) {
+      try {
+        ws.send(payload);
+      } catch {
+        // Ignore stale viewer sockets
+      }
+    }
+  }
+
+  private notifyDevicesLiveMode(enabled: boolean, ttlSeconds = 45): void {
+    const msg = JSON.stringify({
+      type: "set_live_mode",
+      enabled,
+      ttl_seconds: ttlSeconds,
+    } satisfies HubOutboundCommand);
+    for (const dev of this.listDevices()) {
+      if (dev.online !== 1) continue;
+      for (const sock of this.ctx.getWebSockets(dev.device_id)) {
+        try {
+          sock.send(msg);
+        } catch {
+          // Ignore
+        }
+      }
+    }
   }
 
   private logAudit(action: string, detail: string): void {
@@ -153,9 +284,45 @@ export class DeviceHub extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     this.ensureSchema();
     const url = new URL(request.url);
+    this.recordOrigin(url.origin);
 
     if (url.pathname === "/ws/device") {
       return this.handleDeviceUpgrade(request, url);
+    }
+    if (url.pathname === "/live" && request.method === "GET") {
+      const token = (url.searchParams.get("t") ?? "").trim();
+      if (!(await this.verifyLiveToken(token))) {
+        return new Response("Unauthorized live view token", { status: 401 });
+      }
+      const html = renderLiveViewHtml({
+        token,
+        initialDevice: url.searchParams.get("d") ?? "",
+        initialGid: url.searchParams.get("g") ?? "",
+      });
+      return new Response(html, {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
+    if (url.pathname === "/ws/live") {
+      return this.handleLiveUpgrade(request, url);
+    }
+    if (url.pathname === "/api/live/state" && request.method === "GET") {
+      const token = (url.searchParams.get("t") ?? "").trim();
+      if (!(await this.verifyLiveToken(token))) {
+        return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+      }
+      this.notifyDevicesLiveMode(true, 45);
+      return Response.json(this.getLiveStatePayload(), {
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+    if (url.pathname === "/api/live/action" && request.method === "POST") {
+      const token = (url.searchParams.get("t") ?? "").trim();
+      if (!(await this.verifyLiveToken(token))) {
+        return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+      }
+      return this.handleLiveAction(request);
     }
     if (url.pathname === "/internal/telegram" && request.method === "POST") {
       const update = (await request.json()) as TelegramUpdate;
@@ -172,6 +339,112 @@ export class DeviceHub extends DurableObject<Env> {
       });
     }
     return new Response("Not Found", { status: 404 });
+  }
+
+  private async handleLiveUpgrade(request: Request, url: URL): Promise<Response> {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return new Response("Expected WebSocket upgrade", { status: 426 });
+    }
+    const token = (url.searchParams.get("t") ?? "").trim();
+    if (!(await this.verifyLiveToken(token))) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server, ["live-viewer"]);
+    server.send(JSON.stringify(this.getLiveStatePayload()));
+    this.notifyDevicesLiveMode(true, 45);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  private async handleLiveAction(request: Request): Promise<Response> {
+    try {
+      const body = (await request.json()) as {
+        action?: string;
+        device_id?: string;
+        gid?: string;
+        url?: string;
+        delete_partial?: boolean;
+      };
+      const deviceId = String(body.device_id ?? "").trim();
+      const action = String(body.action ?? "").trim();
+      if (!deviceId) {
+        return Response.json({ ok: false, error: "device_id required" }, { status: 400 });
+      }
+
+      if (action === "self_update") {
+        const data = await this.runTool(deviceId, "self_update", {}, 90000);
+        return Response.json({ ok: Boolean(data.ok), data, error: data.error });
+      }
+      if (action === "queue_download" && body.url) {
+        const res = await this.sendRpc(deviceId, "queue_download", { url: body.url });
+        if (res.ok && res.task) {
+          await this.spawnTaskCard(Number(this.env.AUTHORIZED_USER_ID), deviceId, res.task);
+        }
+        return Response.json({ ok: res.ok, task: res.task, error: res.error });
+      }
+      if (action === "pause" || action === "resume") {
+        const res = await this.sendRpc(deviceId, action, { gid: String(body.gid ?? "") });
+        return Response.json({ ok: res.ok, task: res.task, error: res.error });
+      }
+      if (action === "cancel") {
+        const gid = String(body.gid ?? "");
+        const deletePartial = Boolean(body.delete_partial);
+        const res = await this.sendRpc(deviceId, "cancel", {
+          gid,
+          delete_partial: deletePartial,
+        });
+        if (res.ok) {
+          const taskKey = `${deviceId}:${gid}`;
+          const card = this.ctx.storage.sql
+            .exec("SELECT * FROM tasks WHERE task_key = ?", taskKey)
+            .toArray()[0] as unknown as StoredTaskCard | undefined;
+          if (card) {
+            const label = deletePartial
+              ? "🗑 <b>Cancelled &amp; Deleted Partial Data</b>"
+              : "🛑 <b>Cancelled (Partial Kept)</b>";
+            await this.telegram.editMessageText(
+              card.chat_id,
+              card.message_id,
+              `${label}\n📱 <code>${escapeHtml(deviceId)}</code> | 🆔 <code>${escapeHtml(gid)}</code>`,
+            );
+            this.ctx.storage.sql.exec(
+              "UPDATE tasks SET status = 'removed', terminal_notified = 1 WHERE task_key = ?",
+              taskKey,
+            );
+          }
+        }
+        return Response.json({ ok: res.ok, error: res.error });
+      }
+      if (action === "update_url" && body.url) {
+        const gid = String(body.gid ?? "");
+        const res = await this.sendRpc(deviceId, "update_url", {
+          gid,
+          url: body.url,
+        });
+        if (res.ok && res.task) {
+          const oldKey = `${deviceId}:${gid}`;
+          const newKey = `${deviceId}:${res.task.gid}`;
+          if (!res.replaced_in_place && oldKey !== newKey) {
+            this.ctx.storage.sql.exec(
+              "UPDATE tasks SET task_key = ?, gid = ?, status = ?, terminal_notified = 0 WHERE task_key = ?",
+              newKey,
+              res.task.gid,
+              res.task.status,
+              oldKey,
+            );
+          }
+        }
+        return Response.json({ ok: res.ok, task: res.task, error: res.error });
+      }
+      if (action === "pause_all" || action === "resume_all") {
+        const res = await this.sendRpc(deviceId, action);
+        return Response.json({ ok: res.ok, error: res.error });
+      }
+      return Response.json({ ok: false, error: `Unsupported action: ${action}` }, { status: 400 });
+    } catch (err) {
+      return Response.json({ ok: false, error: String(err) }, { status: 500 });
+    }
   }
 
   private handleDeviceUpgrade(request: Request, url: URL): Response {
@@ -199,6 +472,17 @@ export class DeviceHub extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     this.ensureSchema();
+    const tags = this.ctx.getTags(ws);
+    if (tags.includes("live-viewer")) {
+      this.notifyDevicesLiveMode(true, 45);
+      try {
+        ws.send(JSON.stringify(this.getLiveStatePayload()));
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
     const raw = typeof message === "string" ? message : new TextDecoder().decode(message);
     let parsed: AgentInboundMessage;
     try {
@@ -209,15 +493,35 @@ export class DeviceHub extends DurableObject<Env> {
 
     if (parsed.type === "hello" || parsed.type === "heartbeat") {
       this.upsertDevice(parsed.device, true);
+      this.saveDeviceSnapshot(parsed.device.device_id, parsed.tasks);
       await this.reconcileDeviceTasks(parsed.device.device_id, parsed.tasks);
+      this.broadcastLiveState();
+      if (parsed.type === "hello" && parsed.just_updated) {
+        const chatId = Number(this.env.AUTHORIZED_USER_ID);
+        const fromC = parsed.just_updated.from_commit ?? "?";
+        const toC = parsed.just_updated.to_commit ?? parsed.device.git_commit ?? "?";
+        await this.telegram.sendMessage(
+          chatId,
+          `✅ 📱 <code>${escapeHtml(parsed.device.device_id)}</code> updated &amp; restarted (<code>${escapeHtml(fromC)}</code> → <code>${escapeHtml(toC)}</code>)!`,
+        );
+      }
       if (parsed.type === "heartbeat") {
         ws.send(JSON.stringify({ type: "ack", ts: Date.now() } satisfies HubOutboundCommand));
+      } else if (this.ctx.getWebSockets("live-viewer").length > 0) {
+        ws.send(
+          JSON.stringify({
+            type: "set_live_mode",
+            enabled: true,
+            ttl_seconds: 45,
+          } satisfies HubOutboundCommand),
+        );
       }
       return;
     }
 
     if (parsed.type === "task_event") {
       await this.handleTaskEvent(parsed);
+      this.broadcastLiveState();
       return;
     }
 
@@ -245,11 +549,13 @@ export class DeviceHub extends DurableObject<Env> {
 
   async webSocketClose(ws: WebSocket): Promise<void> {
     this.ensureSchema();
-    for (const deviceId of this.ctx.getTags(ws)) {
-      if (this.ctx.getWebSockets(deviceId).length <= 1) {
-        this.ctx.storage.sql.exec("UPDATE devices SET online = 0 WHERE device_id = ?", deviceId);
+    for (const tag of this.ctx.getTags(ws)) {
+      if (tag === "live-viewer") continue;
+      if (this.ctx.getWebSockets(tag).length <= 1) {
+        this.ctx.storage.sql.exec("UPDATE devices SET online = 0 WHERE device_id = ?", tag);
       }
     }
+    this.broadcastLiveState();
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
@@ -426,7 +732,8 @@ export class DeviceHub extends DurableObject<Env> {
       const due = now - card.last_edit_ts >= minInterval;
       if (!statusChanged && !due && !isTerminal) continue;
 
-      const rendered = renderTaskCard(deviceId, task);
+      const liveUrl = await this.buildLiveUrl(deviceId, task.gid);
+      const rendered = renderTaskCard(deviceId, task, liveUrl);
       let nextHash = card.last_rendered_hash;
       let nextEditTs = card.last_edit_ts;
 
@@ -473,7 +780,8 @@ export class DeviceHub extends DurableObject<Env> {
 
     const chatId = card ? card.chat_id : Number(this.env.AUTHORIZED_USER_ID);
     if (card) {
-      const rendered = renderTaskCard(evt.device_id, evt.task);
+      const liveUrl = await this.buildLiveUrl(evt.device_id, evt.task.gid);
+      const rendered = renderTaskCard(evt.device_id, evt.task, liveUrl);
       await this.telegram.editMessageText(
         card.chat_id,
         card.message_id,
@@ -583,7 +891,8 @@ export class DeviceHub extends DurableObject<Env> {
     const targetDev = this.resolveTargetDevice(userId);
 
     if (cmd === "/start" || cmd === "/menu") {
-      const view = renderControlCenter("main", targetDev?.device_id ?? null, online.length);
+      const liveUrl = await this.buildLiveUrl(targetDev?.device_id);
+      const view = renderControlCenter("main", targetDev?.device_id ?? null, online.length, liveUrl);
       await this.telegram.sendMessage(msg.chat.id, view.text, view.keyboard);
       return;
     }
@@ -595,7 +904,7 @@ export class DeviceHub extends DurableObject<Env> {
           "<b>Downloads:</b> /menu, /devices, /status, /list, /add <code>url | name</code>, /pauseall, /resumeall, /clean, /history, /limit <code>gid 2M</code>, /speedlimit <code>5M</code>, /maxdl <code>3</code>, /top <code>gid</code>, /mirror <code>gid url</code>, /info <code>gid</code>, /savesession\n\n" +
           "<b>Wi-Fi &amp; Network:</b> /wifi, /wifiscan, /wificonnect <code>ssid [pw]</code>, /wifion, /wifioff, /speedtest, /ping <code>[host]</code>, /ip, /dns <code>domain</code>, /probe <code>url</code>, /netstats\n\n" +
           "<b>Storage Sorter:</b> /storage, /files <code>[size|date|name]</code>, /largest, /oldfiles <code>[days]</code>, /orphans, /find <code>query</code>, /del <code>file</code>, /rename <code>old | new</code>, /mkdir <code>dir</code>, /move <code>file | dir</code>, /hash <code>file</code>\n\n" +
-          "<b>Device &amp; Power:</b> /sysinfo, /battery, /screenshot, /clipget, /clipset <code>text</code>, /wakelock <code>on|off</code>, /locate, /procs, /logs <code>[bot|aria2|supervisor]</code>, /ssh <code>start|stop|status</code>\n\n" +
+          "<b>Device &amp; Power:</b> /sysinfo, /battery, /screenshot, /clipget, /clipset <code>text</code>, /wakelock <code>on|off</code>, /locate, /procs, /logs <code>[bot|aria2|supervisor]</code>, /ssh <code>start|stop|status</code>, /update <code>[device_id|all]</code>\n\n" +
           "<b>Scheduler &amp; Admin:</b> /schedule <code>23:30 url</code>, /schedules, /unschedule <code>id</code>, /audit, /setcommands, /cancel_prompt",
       );
       return;
@@ -608,7 +917,8 @@ export class DeviceHub extends DurableObject<Env> {
     }
 
     if (cmd === "/devices") {
-      const rendered = renderDevicesList(devices, defaultId);
+      const liveUrl = await this.buildLiveUrl();
+      const rendered = renderDevicesList(devices, defaultId, liveUrl);
       await this.telegram.sendMessage(msg.chat.id, rendered.text, rendered.keyboard);
       return;
     }
@@ -1201,6 +1511,49 @@ export class DeviceHub extends DurableObject<Env> {
       return;
     }
 
+    if (cmd === "/update") {
+      const targetArg = argText.trim();
+      const targets =
+        targetArg.toLowerCase() === "all"
+          ? online
+          : targetArg
+            ? online.filter((d) => d.device_id === targetArg)
+            : [targetDev];
+
+      if (targets.length === 0) {
+        await this.telegram.sendMessage(
+          msg.chat.id,
+          `🔴 Device <code>${escapeHtml(targetArg)}</code> is offline or unknown.`,
+        );
+        return;
+      }
+
+      const status = await this.telegram.sendMessage(
+        msg.chat.id,
+        `🔄 Pushing git update to ${targets.length} device(s)...`,
+      );
+      const results = await Promise.all(
+        targets.map(async (dev) => {
+          try {
+            const d = await this.runTool(dev.device_id, "self_update", {}, 90000);
+            if (!d.ok) {
+              return `❌ <code>${escapeHtml(dev.device_id)}</code>: ${escapeHtml(String(d.error || "Failed"))}`;
+            }
+            if (d.updated) {
+              return `🔄 <code>${escapeHtml(dev.device_id)}</code>: Updated (<code>${escapeHtml(String(d.from_commit || "?"))}</code> → <code>${escapeHtml(String(d.to_commit || "?"))}</code>), restarting...`;
+            }
+            return `✅ <code>${escapeHtml(dev.device_id)}</code>: Already up to date (<code>${escapeHtml(String(d.commit || "?"))}</code>)`;
+          } catch (err) {
+            return `❌ <code>${escapeHtml(dev.device_id)}</code>: ${escapeHtml(String(err))}`;
+          }
+        }),
+      );
+      const summary = `🔄 <b>Remote Update Result</b>\n${results.join("\n")}`;
+      if (status) await this.telegram.editMessageText(msg.chat.id, status.message_id, summary);
+      else await this.telegram.sendMessage(msg.chat.id, summary);
+      return;
+    }
+
     await this.telegram.sendMessage(msg.chat.id, "❓ Unknown command. Try /menu or /help.");
   }
 
@@ -1279,7 +1632,8 @@ export class DeviceHub extends DurableObject<Env> {
   }
 
   private async spawnTaskCard(chatId: number, deviceId: string, task: DownloadTaskDTO): Promise<void> {
-    const rendered = renderTaskCard(deviceId, task);
+    const liveUrl = await this.buildLiveUrl(deviceId, task.gid);
+    const rendered = renderTaskCard(deviceId, task, liveUrl);
     const sent = await this.telegram.sendMessage(chatId, rendered.text, rendered.keyboard);
     if (!sent) return;
 
@@ -1350,7 +1704,8 @@ export class DeviceHub extends DurableObject<Env> {
         .exec("SELECT * FROM tasks WHERE task_key = ?", newKey)
         .toArray()[0] as unknown as StoredTaskCard | undefined;
       if (card) {
-        const rendered = renderTaskCard(deviceId, res.task);
+        const liveUrl = await this.buildLiveUrl(deviceId, res.task.gid);
+        const rendered = renderTaskCard(deviceId, res.task, liveUrl);
         await this.telegram.editMessageText(card.chat_id, card.message_id, rendered.text, rendered.keyboard);
       }
       await this.telegram.sendMessage(
@@ -1393,14 +1748,16 @@ export class DeviceHub extends DurableObject<Env> {
     if (parsed.kind === "menu") {
       const devices = this.listDevices();
       if (parsed.tab === "devices") {
-        const rendered = renderDevicesList(devices, this.getPreferredDeviceId(query.from.id));
+        const liveUrl = await this.buildLiveUrl();
+        const rendered = renderDevicesList(devices, this.getPreferredDeviceId(query.from.id), liveUrl);
         await this.telegram.editMessageText(message.chat.id, message.message_id, rendered.text, rendered.keyboard);
         await this.telegram.answerCallbackQuery(query.id);
         return;
       }
       const online = devices.filter((d) => d.online === 1);
       const target = this.resolveTargetDevice(query.from.id);
-      const view = renderControlCenter(parsed.tab, target?.device_id ?? null, online.length);
+      const liveUrl = await this.buildLiveUrl(target?.device_id);
+      const view = renderControlCenter(parsed.tab, target?.device_id ?? null, online.length, liveUrl);
       await this.telegram.editMessageText(message.chat.id, message.message_id, view.text, view.keyboard);
       await this.telegram.answerCallbackQuery(query.id);
       return;
@@ -1516,7 +1873,8 @@ export class DeviceHub extends DurableObject<Env> {
     if (parsed.kind === "set_default") {
       const newDefault = parsed.deviceId || null;
       this.setPreferredDeviceId(query.from.id, newDefault);
-      const rendered = renderDevicesList(this.listDevices(), newDefault);
+      const liveUrl = await this.buildLiveUrl();
+      const rendered = renderDevicesList(this.listDevices(), newDefault, liveUrl);
       await this.telegram.editMessageText(message.chat.id, message.message_id, rendered.text, rendered.keyboard);
       await this.telegram.answerCallbackQuery(query.id, newDefault ? `Default set to ${newDefault}` : "Default cleared");
       return;
@@ -1605,7 +1963,8 @@ export class DeviceHub extends DurableObject<Env> {
       const rpcAction = action === "p" ? "pause" : action === "r" ? "resume" : "get_status";
       const res = await this.sendRpc(deviceId, rpcAction, { gid });
       if (res.task) {
-        const rendered = renderTaskCard(deviceId, res.task);
+        const liveUrl = await this.buildLiveUrl(deviceId, res.task.gid);
+        const rendered = renderTaskCard(deviceId, res.task, liveUrl);
         await this.telegram.editMessageText(message.chat.id, message.message_id, rendered.text, rendered.keyboard);
         this.ctx.storage.sql.exec(
           "UPDATE tasks SET status = ?, last_rendered_hash = ?, last_edit_ts = ? WHERE task_key = ?",
@@ -1669,6 +2028,8 @@ export class DeviceHub extends DurableObject<Env> {
       logs_bot: ["/logs", "bot 30"],
       logs_aria2: ["/logs", "aria2 30"],
       schedule_list: ["/schedules", ""],
+      self_update: ["/update", deviceId],
+      self_update_all: ["/update", "all"],
     };
 
     const mapped = toolToCmd[tool];
@@ -1676,7 +2037,9 @@ export class DeviceHub extends DurableObject<Env> {
       await this.telegram.sendMessage(message.chat.id, `❓ Unknown action: ${escapeHtml(tool)}`);
       return;
     }
-    this.setPreferredDeviceId(query.from.id, deviceId);
+    if (deviceId !== "all") {
+      this.setPreferredDeviceId(query.from.id, deviceId);
+    }
     await this.handleCommand(mapped[0], mapped[1], fakeMsg, query.from.id);
   }
 }
