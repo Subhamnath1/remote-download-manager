@@ -108,7 +108,7 @@ class DeviceTools:
         system = platform.system().lower()
         termux_err = ""
         if shutil.which("termux-wifi-connectioninfo"):
-            rc, out, err = await self._run_proc("termux-wifi-connectioninfo", timeout=12.0)
+            rc, out, err = await self._run_proc("termux-wifi-connectioninfo", timeout=25.0)
             if rc == 0 and out:
                 try:
                     data = json.loads(out)
@@ -192,7 +192,7 @@ class DeviceTools:
         """Scan nearby Wi-Fi networks sorted by signal strength."""
         system = platform.system().lower()
         if shutil.which("termux-wifi-scaninfo"):
-            rc, out, err = await self._run_proc("termux-wifi-scaninfo", timeout=15.0)
+            rc, out, err = await self._run_proc("termux-wifi-scaninfo", timeout=25.0)
             if rc == 0 and out:
                 try:
                     raw = json.loads(out)
@@ -728,25 +728,44 @@ class DeviceTools:
                 pass
         return None
 
-    async def get_battery_status(self, prefer_sysfs: bool = False) -> dict[str, Any]:
-        """Read Android battery level, temperature, and charging state."""
-        if prefer_sysfs:
-            sysfs_data = self._read_sysfs_battery()
-            if sysfs_data is not None:
-                return sysfs_data
+    async def get_battery_status(self, allow_termux_api: bool = True) -> dict[str, Any]:
+        """Read battery level, temperature, and charging state without triggering background Termux:API crashes."""
+        sysfs_data = self._read_sysfs_battery()
+        if sysfs_data is not None:
+            return sysfs_data
+
+        if not allow_termux_api:
+            return {"ok": False, "error": "Battery sysfs unavailable in background mode."}
+
+        # Try root/ADB dumpsys battery before Termux:API (avoids LocalSocket IPC entirely)
+        for runner in ("su", "adb"):
+            if shutil.which(runner):
+                args = (runner, "-c", "dumpsys battery") if runner == "su" else (runner, "shell", "dumpsys", "battery")
+                rc, out, _ = await self._run_proc(*args, timeout=6.0)
+                if rc == 0 and "level:" in out:
+                    level_m = re.search(r"level:\s*(\d+)", out)
+                    temp_m = re.search(r"temperature:\s*(\d+)", out)
+                    status_m = re.search(r"status:\s*(\d+)", out)
+                    if level_m:
+                        st_map = {"2": "CHARGING", "3": "DISCHARGING", "4": "NOT_CHARGING", "5": "FULL"}
+                        res: dict[str, Any] = {
+                            "ok": True,
+                            "backend": f"{runner}-dumpsys",
+                            "percentage": int(level_m.group(1)),
+                            "status": st_map.get(status_m.group(1), "Unknown") if status_m else "Unknown",
+                        }
+                        if temp_m:
+                            res["temperature"] = round(int(temp_m.group(1)) / 10.0, 1)
+                        return res
 
         if shutil.which("termux-battery-status"):
-            rc, out, err = await self._run_proc("termux-battery-status", timeout=12.0)
+            rc, out, err = await self._run_proc("termux-battery-status", timeout=25.0)
             if rc == 0 and out:
                 try:
                     data = json.loads(out)
                     return {"ok": True, "backend": "termux-api", **data}
                 except json.JSONDecodeError:
                     pass
-
-        sysfs_data = self._read_sysfs_battery()
-        if sysfs_data is not None:
-            return sysfs_data
 
         return {"ok": False, "error": "Battery telemetry unavailable (install Termux:API companion app on Android)."}
 

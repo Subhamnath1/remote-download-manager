@@ -654,7 +654,7 @@ class DeviceAgent:
 
         if (now - self._last_bat_check) >= 300:
             self._last_bat_check = now
-            bat = await self._tools.get_battery_status(prefer_sysfs=True)
+            bat = await self._tools.get_battery_status(allow_termux_api=False)
             if bat.get("ok") and "percentage" in bat:
                 pct = int(bat["percentage"])
                 status = str(bat.get("status", "")).upper()
@@ -670,7 +670,7 @@ class DeviceAgent:
                         },
                     )
             elif not bat.get("ok"):
-                # Back off 30m if Termux:API battery check failed/timed out
+                # Back off 30m if sysfs battery check is unavailable
                 self._last_bat_check = now + 1500
 
     async def _sleep_or_stop(self, stop_event: asyncio.Event, delay: float) -> None:

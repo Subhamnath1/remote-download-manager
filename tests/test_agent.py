@@ -399,8 +399,8 @@ async def test_health_alerts_throttles_battery_polling(tmp_path: Path, monkeypat
 
     calls: list[bool] = []
 
-    async def fake_bat(prefer_sysfs: bool = False):
-        calls.append(prefer_sysfs)
+    async def fake_bat(allow_termux_api: bool = True):
+        calls.append(allow_termux_api)
         return {"ok": True, "percentage": 85, "status": "DISCHARGING"}
 
     monkeypatch.setattr(agent._tools, "get_battery_status", fake_bat)
@@ -414,5 +414,5 @@ async def test_health_alerts_throttles_battery_polling(tmp_path: Path, monkeypat
     await agent._check_health_alerts(ws, dto)
     await agent._check_health_alerts(ws, dto)
     await agent._check_health_alerts(ws, dto)
-    assert calls == [True]
+    assert calls == [False]
 
