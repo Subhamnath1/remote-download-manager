@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import signal
 import sys
 
 from agent.client import run_agent
@@ -11,6 +12,8 @@ from config.settings import ConfigError, load_settings
 
 def main() -> int:
     """Launch either the outbound Cloudflare DeviceAgent or the standalone local bot."""
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
     try:
         settings = load_settings()
         if settings.is_cloud_agent_mode:

@@ -36,4 +36,5 @@ else
 fi
 
 chmod +x "$PROJECT_DIR/scripts/"*.sh
-echo "Setup complete. Start the service with: ./scripts/start_all.sh"
+echo "Setup complete. Start detached with: ./scripts/ensure_running.sh"
+echo "For full 24/7 persistence (boot + cron + JobScheduler), run: ./scripts/install_24x7.sh"

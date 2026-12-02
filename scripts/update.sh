@@ -31,7 +31,8 @@ echo "[2/4] Updating script permissions and line endings..."
 chmod +x "$PROJECT_DIR/scripts/"*.sh
 
 echo "[3/4] Upgrading Python package & dependencies..."
-python -m pip install --upgrade -e "$PROJECT_DIR"
+PYTHON_BIN="$(command -v python3 || command -v python)"
+"$PYTHON_BIN" -m pip install --upgrade -e "$PROJECT_DIR"
 
 if [ "$RESTART" -eq 1 ]; then
     echo "[4/4] Restarting aria2c and Telegram bot..."
@@ -40,7 +41,7 @@ if [ "$RESTART" -eq 1 ]; then
     "$PROJECT_DIR/scripts/ensure_running.sh"
     sleep 3
     echo "Running processes:"
-    pgrep -af "aria2c|main.py" || true
+    pgrep -af "aria2c|main.py|crond" || true
     echo "Update complete! Service restarted in background."
     echo "Check logs with: tail -n 30 ~/remote-download-manager/logs/bot.log"
 else

@@ -70,6 +70,11 @@ class DeviceTools:
         except FileNotFoundError:
             return 127, "", f"Command not found: {args[0]}"
         except asyncio.TimeoutError:
+            try:
+                proc.kill()
+                await proc.wait()
+            except ProcessLookupError:
+                pass
             return 124, "", f"Timed out running {args[0]}"
 
     # ------------------------------------------------------------------
@@ -825,6 +830,7 @@ class DeviceTools:
                 errors.append(f"su: {err}")
 
         if shutil.which("adb"):
+            proc = None
             try:
                 proc = await asyncio.create_subprocess_exec(
                     "adb",
@@ -841,7 +847,15 @@ class DeviceTools:
                 err_txt = stderr_b.decode("utf-8", errors="replace").strip()
                 if err_txt:
                     errors.append(f"adb: {err_txt}")
-            except (FileNotFoundError, asyncio.TimeoutError) as exc:
+            except asyncio.TimeoutError:
+                if proc is not None:
+                    try:
+                        proc.kill()
+                        await proc.wait()
+                    except ProcessLookupError:
+                        pass
+                errors.append("adb: Timed out running adb exec-out screencap")
+            except FileNotFoundError as exc:
                 errors.append(f"adb: {exc}")
 
         # Linux desktop fallbacks

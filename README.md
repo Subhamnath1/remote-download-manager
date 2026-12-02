@@ -332,8 +332,7 @@ On your **secondary Android phone**:
 5. **Start the background engine and verify connection:**
    ```bash
    cd ~/remote-download-manager
-   mkdir -p logs
-   nohup ./scripts/start_all.sh </dev/null >> logs/supervisor.log 2>&1 &
+   ./scripts/ensure_running.sh
    sleep 4
    pgrep -af "aria2c|main.py"
    tail -n 20 logs/bot.log
@@ -347,7 +346,7 @@ On your **secondary Android phone**:
 To connect a **2nd Android phone** (e.g., on a different Wi-Fi or 5G network), paste this single command in Termux—just replace the 3 `<...>` values (each phone automatically gets a unique `DEVICE_ID` from its model name):
 
 ```bash
-pkg update -y && DEBIAN_FRONTEND=noninteractive pkg install -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" git python aria2 termux-api openssh && termux-setup-storage && rm -rf ~/remote-download-manager && git clone <YOUR_REPO_URL> ~/remote-download-manager && cd ~/remote-download-manager && chmod +x scripts/*.sh && python -m pip install -e . && DID="$(getprop ro.product.model 2>/dev/null | tr ' ' '-' | tr -cd 'a-zA-Z0-9_-' | head -c 16)"; DID="${DID:-phone-new}"; DNAME="$(getprop ro.product.model 2>/dev/null | tr -d '"')"; DNAME="${DNAME:-Android Device}"; SECRET="$(python -c 'import secrets; print(secrets.token_hex(16))')" && printf 'CLOUDFLARE_HUB_WS_URL=wss://%s/ws/device\nDEVICE_AUTH_TOKEN=%s\nDEVICE_ID=%s\nDEVICE_NAME="%s"\nARIA2_RPC_PORT=6800\nARIA2_RPC_SECRET=%s\nDOWNLOAD_DIR=/sdcard/Download\n' "<YOUR_WORKER_DOMAIN>" "<YOUR_DEVICE_AUTH_TOKEN>" "$DID" "$DNAME" "$SECRET" > .env && mkdir -p logs /sdcard/Download 2>/dev/null || true && nohup ./scripts/start_all.sh </dev/null >> logs/supervisor.log 2>&1 & sleep 4 && pgrep -af "aria2c|main.py"
+pkg update -y && DEBIAN_FRONTEND=noninteractive pkg install -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" git python aria2 termux-api openssh && termux-setup-storage && rm -rf ~/remote-download-manager && git clone <YOUR_REPO_URL> ~/remote-download-manager && cd ~/remote-download-manager && chmod +x scripts/*.sh && python -m pip install -e . && DID="$(getprop ro.product.model 2>/dev/null | tr ' ' '-' | tr -cd 'a-zA-Z0-9_-' | head -c 16)"; DID="${DID:-phone-new}"; DNAME="$(getprop ro.product.model 2>/dev/null | tr -d '"')"; DNAME="${DNAME:-Android Device}"; SECRET="$(python -c 'import secrets; print(secrets.token_hex(16))')" && printf 'CLOUDFLARE_HUB_WS_URL=wss://%s/ws/device\nDEVICE_AUTH_TOKEN=%s\nDEVICE_ID=%s\nDEVICE_NAME="%s"\nARIA2_RPC_PORT=6800\nARIA2_RPC_SECRET=%s\nDOWNLOAD_DIR=/sdcard/Download\n' "<YOUR_WORKER_DOMAIN>" "<YOUR_DEVICE_AUTH_TOKEN>" "$DID" "$DNAME" "$SECRET" > .env && ./scripts/ensure_running.sh && sleep 4 && pgrep -af "aria2c|main.py"
 ```
 
 > [!NOTE]
@@ -362,24 +361,29 @@ pkg update -y && DEBIAN_FRONTEND=noninteractive pkg install -y -o Dpkg::Options:
 
 ### Part E: Make It Run 24/7 (Boot + Anti-Kill Settings)
 
-Modern Android (Android 12–14 / SDK 34) kills background processes unless you configure both our watchdog scripts and 3 Android OS settings:
+Modern Android (Android 10–15) kills background processes—especially when you close/swipe Termux from Recents—unless both our watchdog layers and Android permissions are enabled:
 
-1. **Install the 24/7 Boot & Watchdog Hooks in Termux:**
+1. **Install the 24/7 Boot, Cron & Watchdog Hooks in Termux:**
    ```bash
    cd ~/remote-download-manager && ./scripts/install_24x7.sh
    ```
-   This installs:
-   - `~/.termux/boot/start-remote-dl.sh` (auto-starts `termux-wake-lock`, `sshd`, `aria2c`, and `main.py` on phone reboot)
+   This configures:
+   - `~/.termux/termux.properties` (`allow-external-apps = true`, required for `Termux:API` and `Termux:Boot` background revival)
+   - `~/.termux/boot/start-remote-dl.sh` (auto-starts `termux-wake-lock`, `sshd`, `crond`, `aria2c`, and `main.py` on phone reboot)
    - An idempotent hook in `~/.bashrc`
-   - An Android `termux-job-scheduler` 15-minute recovery job (`--persisted true`)
+   - A 1-minute `crond` (`cronie`) self-healing watchdog + `start_all.sh` 30-second `aria2c` & wake-lock supervisor
+   - An Android `termux-job-scheduler` 15-minute OS recovery job (`--persisted true`)
+   - Automatic Android Doze whitelist + `SYSTEM_ALERT_WINDOW` + Phantom Process Killer bypass whenever `su` (root) or local `adb` (Wireless Debugging) is connected
 
 2. **Required Android OS Settings (One-Time on Each Host Phone):**
-   - **Open `Termux:Boot` once** so Android registers it to receive `BOOT_COMPLETED`.
+   - **Open `Termux:Boot` and `Termux:API` once** so Android registers them.
+   - **CRITICAL — Grant "Display over other apps" (`Appear on top`)** for **Termux**, **Termux:API**, and **Termux:Boot**:
+     `Settings → Apps → Special app access → Display over other apps`. Without this, Android 10–15 blocks `Termux:API` JobScheduler and `Termux:Boot` from reviving Termux after the app is closed!
    - **Disable Battery Optimization** for **Termux**, **Termux:API**, and **Termux:Boot**:
      `Settings → Apps → [App] → Battery → Unrestricted` *(also enable **Autostart** on Xiaomi/Redmi/Realme/Oppo/Vivo)*.
-   - **Disable Phantom Process Killer (Android 12–14):**
-     `Settings → About Phone` (tap **Build Number** 7 times) → `System → Developer Options → Disable child process restrictions` → **ON**.
-   - **Lock Termux in Recents** so "Clear All" doesn't swipe it shut.
+   - **Disable Phantom Process Killer (Android 12–15):**
+     `Settings → About Phone` (tap **Build Number** 7 times) → `System → Developer Options → Disable child process restrictions` → **ON** *(or pair local `adb` Wireless Debugging once and re-run `./scripts/install_24x7.sh`)*.
+   - **Lock Termux in Recents** (tap the Termux app icon in Recent Apps → **Lock**) so swiping or "Clear All" doesn't force-kill Termux's UID process group.
 
 ---
 
@@ -627,7 +631,9 @@ Termux manages `pip` through `pkg` and blocks `pip install --upgrade pip`. Use `
 <details>
 <summary><b>5. Phone disconnects when Termux is closed or after inactivity</b></summary>
 
-Run `./scripts/install_24x7.sh`, install **Termux:Boot** from F-Droid, set **Battery → Unrestricted** on Termux / Termux:API / Termux:Boot, and enable **Developer Options → Disable child process restrictions** (stops Android 12–14's Phantom Process Killer).
+1. Run `./scripts/install_24x7.sh` (configures `allow-external-apps = true`, `Termux:Boot`, 1-min `crond` watchdog, and `termux-job-scheduler`).
+2. Grant **Display over other apps** (`Appear on top`) to **Termux**, **Termux:API**, and **Termux:Boot** (`Settings → Apps → Special app access`) — without this, Android 10–15 blocks JobScheduler/Boot from reviving Termux when closed!
+3. Set **Battery → Unrestricted** (+ **Autostart ON** on MIUI/Realme/Oppo/Vivo), **Lock Termux in Recents**, and enable **Developer Options → Disable child process restrictions** (or pair local `adb` Wireless Debugging once and re-run `./scripts/install_24x7.sh`).
 </details>
 
 <details>
