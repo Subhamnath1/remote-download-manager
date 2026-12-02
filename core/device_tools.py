@@ -909,6 +909,10 @@ class DeviceTools:
         env.setdefault("PAGER", "cat")
         env.setdefault("GIT_TERMINAL_PROMPT", "0")
         env.setdefault("DEBIAN_FRONTEND", "noninteractive")
+        env.setdefault("PYTHONUNBUFFERED", "1")
+        env.setdefault("TERM", "xterm-256color")
+        env.setdefault("FORCE_COLOR", "1")
+        env.setdefault("CLICOLOR_FORCE", "1")
 
         started = time.monotonic()
         max_capture_bytes = 128 * 1024
@@ -1048,6 +1052,10 @@ class DeviceTools:
         env.setdefault("PAGER", "cat")
         env.setdefault("GIT_TERMINAL_PROMPT", "0")
         env.setdefault("DEBIAN_FRONTEND", "noninteractive")
+        env.setdefault("PYTHONUNBUFFERED", "1")
+        env.setdefault("TERM", "xterm-256color")
+        env.setdefault("FORCE_COLOR", "1")
+        env.setdefault("CLICOLOR_FORCE", "1")
 
         try:
             proc = await asyncio.create_subprocess_exec(

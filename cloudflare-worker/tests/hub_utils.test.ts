@@ -496,6 +496,16 @@ test("Nexus v5 UI executes cleanly in mock DOM, keeps fleet order deterministic,
   api.render(true);
   const secondNode = api.getTaskEl().children[0];
   assert.equal(firstNode, secondNode, "Expected keyed task card DOM node to be reused without recreation");
+
+  // Verify zero emojis remain and Active Focus + Server Console features are present
+  const hasAstralEmoji = Array.from(html).some((ch) => (ch.codePointAt(0) ?? 0) >= 0x1f000);
+  assert.equal(hasAstralEmoji, false, "Expected zero astral emojis in Live View HTML");
+  assert.match(html, /view-active/);
+  assert.match(html, /activeSpark/);
+  assert.match(html, /activeFocusList/);
+  assert.match(html, /serverConsoleCard/);
+  assert.match(html, /shell_bg_logs/);
+  assert.match(html, /shell_bg_kill/);
 });
 
 

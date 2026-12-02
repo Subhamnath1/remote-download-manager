@@ -416,3 +416,52 @@ async def test_health_alerts_throttles_battery_polling(tmp_path: Path, monkeypat
     await agent._check_health_alerts(ws, dto)
     assert calls == [False]
 
+
+async def test_collect_snapshot_transient_aria2_grace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from core.exceptions import RPCConnectionError
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "CLOUDFLARE_HUB_WS_URL=wss://hub.example.workers.dev/ws/device\n"
+        "DEVICE_AUTH_TOKEN=devsecret\n"
+        "DEVICE_ID=phone-1\n"
+        "ARIA2_RPC_SECRET=aria2sec\n",
+        encoding="utf-8",
+    )
+    for var in ("CLOUDFLARE_HUB_WS_URL", "DEVICE_AUTH_TOKEN", "DEVICE_ID", "ARIA2_RPC_SECRET"):
+        monkeypatch.delenv(var, raising=False)
+
+    cfg = load_settings(env_file=env_file, base_dir=tmp_path)
+    svc = _StubService()
+    agent = DeviceAgent(settings=cfg, service=svc)  # type: ignore[arg-type]
+
+    revive_calls = 0
+
+    async def fake_revive() -> None:
+        nonlocal revive_calls
+        revive_calls += 1
+
+    monkeypatch.setattr(agent, "_maybe_revive_aria2", fake_revive)
+
+    # First snapshot succeeds and caches aria2 version & tasks
+    dto1, tasks1 = await agent.collect_snapshot()
+    assert dto1["aria2_version"] == "1.37.0"
+    assert len(tasks1) == 1
+
+    # Simulate transient RPCConnectionError -> 1st failure keeps cached online status
+    async def fail_health() -> str:
+        raise RPCConnectionError("busy allocating")
+
+    monkeypatch.setattr(svc, "check_health", fail_health)
+    dto2, tasks2 = await agent.collect_snapshot()
+    assert dto2["aria2_version"] == "1.37.0"
+    assert len(tasks2) == 1
+    assert revive_calls == 0
+
+    # 2nd consecutive failure marks offline and triggers auto-revive
+    dto3, tasks3 = await agent.collect_snapshot()
+    assert dto3["aria2_version"] == "offline"
+    assert tasks3 == []
+    assert revive_calls == 1
+
+

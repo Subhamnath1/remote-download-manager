@@ -258,7 +258,7 @@ while [ "$STOP_REQUESTED" -eq 0 ]; do
     set +e
     LAST_HEALTH_EPOCH=$(date +%s)
     while [ "$STOP_REQUESTED" -eq 0 ] && is_alive_non_zombie "$BOT_PID"; do
-        sleep 5 &
+        sleep 2 &
         SLEEP_PID=$!
         wait "$SLEEP_PID" 2>/dev/null || true
         SLEEP_PID=""

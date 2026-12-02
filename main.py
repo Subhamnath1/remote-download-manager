@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import signal
 import sys
+from pathlib import Path
 
 from agent.client import run_agent
 from bot.app import run_bot
@@ -17,7 +19,13 @@ def main() -> int:
     try:
         settings = load_settings()
         if settings.is_cloud_agent_mode:
-            return run_agent(settings)
+            rc = run_agent(settings)
+            if rc == 42:
+                # Re-exec in-place so PID stays alive under Android/Termux without dead-process gaps
+                sys.stdout.flush()
+                sys.stderr.flush()
+                os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
+            return rc
         return run_bot()
     except ConfigError as exc:
         print(f"[CONFIG ERROR] {exc}", file=sys.stderr)

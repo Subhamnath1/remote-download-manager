@@ -111,6 +111,11 @@ class DeviceAgent:
         self._send_lock: asyncio.Lock | None = None
         self._last_hub_rx = 0.0
         self._awaiting_ack_since: float | None = None
+        self._aria2_fail_count = 0
+        self._last_aria2_ver = ""
+        self._last_tasks: list[DownloadTask] = []
+        self._last_stats: Any = None
+        self._last_aria2_revive_at = 0.0
 
     async def _safe_ws_send(self, ws: Any, payload: dict[str, Any], timeout: float = 10.0) -> None:
         """Serialize and bound WebSocket sends so half-open sockets fail fast."""
@@ -157,15 +162,62 @@ class DeviceAgent:
         """Trigger an immediate local poll & heartbeat."""
         self._wake_event.set()
 
+    async def _maybe_revive_aria2(self) -> None:
+        """Auto-restart aria2c daemon if it died while the agent is still online."""
+        now = time.monotonic()
+        if (now - self._last_aria2_revive_at) < 20.0:
+            return
+        conf_path = PROJECT_ROOT / "config" / "aria2.runtime.conf"
+        aria2_bin = shutil.which("aria2c")
+        if not aria2_bin or not conf_path.is_file():
+            return
+        self._last_aria2_revive_at = now
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                aria2_bin,
+                f"--conf-path={conf_path}",
+                "--daemon=true",
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            await asyncio.wait_for(proc.wait(), timeout=5.0)
+            logger.warning("Auto-revived aria2c daemon using %s", conf_path)
+        except Exception as exc:
+            logger.debug("aria2c auto-revive failed: %s", exc)
+
     async def collect_snapshot(self) -> tuple[dict[str, Any], list[DownloadTask]]:
         """Collect device storage/aria2 metrics and current tasks."""
-        try:
-            aria2_ver = await self._service.check_health()
-            tasks, stats = await self._service.list_tasks(stopped_limit=25)
-        except RPCConnectionError:
-            aria2_ver = "offline"
-            tasks = []
-            stats = None
+        aria2_ver = "offline"
+        tasks: list[DownloadTask] = []
+        stats: Any = None
+        last_exc: Exception | None = None
+
+        for attempt in range(2):
+            try:
+                aria2_ver = await self._service.check_health()
+                tasks, stats = await self._service.list_tasks(stopped_limit=25)
+                self._aria2_fail_count = 0
+                self._last_aria2_ver = aria2_ver
+                self._last_tasks = tasks
+                self._last_stats = stats
+                last_exc = None
+                break
+            except RPCConnectionError as exc:
+                last_exc = exc
+                if attempt == 0:
+                    await asyncio.sleep(0.35)
+
+        if last_exc is not None:
+            self._aria2_fail_count += 1
+            if self._aria2_fail_count == 1 and self._last_aria2_ver:
+                aria2_ver = self._last_aria2_ver
+                tasks = self._last_tasks
+                stats = self._last_stats
+            else:
+                aria2_ver = "offline"
+                tasks = []
+                stats = None
+                await self._maybe_revive_aria2()
 
         try:
             usage = shutil.disk_usage(self._settings.download_dir)
@@ -528,6 +580,12 @@ class DeviceAgent:
             )
         except OSError:
             pass
+
+        if shutil.which("termux-wake-lock"):
+            try:
+                await self._run_local_cmd("termux-wake-lock", timeout=8.0)
+            except Exception:
+                pass
 
         self.restart_requested = True
         if self._stop_event is not None:

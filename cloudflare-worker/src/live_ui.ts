@@ -449,7 +449,29 @@ export function renderLiveViewHtml(opts: {
     padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2);
   }
   .chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip { font-size: 0.71rem; padding: 4px 8px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); }
+  .chip { font-size: 0.71rem; padding: 4px 8px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); display: inline-flex; align-items: center; gap: 5px; }
+  .ico { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; vertical-align: -2px; display: inline-block; }
+  .ico-sm { width: 13px; height: 13px; }
+  .ico-lg { width: 18px; height: 18px; }
+  .dot-status { width: 8px; height: 8px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
+  .dot-status.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot-status.off { background: var(--red); }
+  .parts-strip { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; margin: 8px 0; }
+  .part-seg { height: 7px; border-radius: 3px; background: rgba(148, 163, 184, 0.16); transition: background var(--t-fast) var(--ease); }
+  .part-seg.done { background: var(--accent); }
+  .part-seg.head { background: var(--green); box-shadow: 0 0 8px rgba(52, 211, 153, 0.5); }
+  .server-console {
+    margin-top: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: #06090f; overflow: hidden;
+  }
+  .server-console-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 8px 12px; background: rgba(255,255,255,0.03); border-bottom: 1px solid var(--border);
+  }
+  .server-console-out {
+    padding: 10px 12px; font-family: var(--font-mono); font-size: 0.77rem; line-height: 1.5;
+    max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; color: #e2e8f0;
+  }
 </style>
 </head>
 <body>
@@ -464,22 +486,23 @@ export function renderLiveViewHtml(opts: {
     </div>
 
     <nav class="side-nav" id="sideNav">
-      <button class="nav-item active" data-view="downloads"><span>⚡ <span class="nav-label">Downloads</span></span><span class="nav-badge" id="badgeDownloads">0</span></button>
-      <button class="nav-item" data-view="terminal"><span>💻 <span class="nav-label">Terminal</span></span><span class="nav-badge" id="badgeTabs">1</span></button>
-      <button class="nav-item" data-view="files"><span>📁 <span class="nav-label">Storage</span></span><span class="nav-badge" id="badgeFiles">-</span></button>
-      <button class="nav-item" data-view="network"><span>📡 <span class="nav-label">Network</span></span><span class="nav-badge">Lab</span></button>
-      <button class="nav-item" data-view="device"><span>📱 <span class="nav-label">Device</span></span><span class="nav-badge" id="badgeOnline">0</span></button>
-      <button class="nav-item" data-view="automation"><span>⏱ <span class="nav-label">Automation</span></span><span class="nav-badge" id="badgeSched">0</span></button>
-      <button class="nav-item" data-view="studio"><span>🎛 <span class="nav-label">Fleet &amp; Studio</span></span><span class="nav-badge">UI</span></button>
+      <button class="nav-item active" data-view="downloads"><span class="nav-ic"><span data-ico="bolt"></span> <span class="nav-label">Downloads</span></span><span class="nav-badge" id="badgeDownloads">0</span></button>
+      <button class="nav-item" data-view="active"><span class="nav-ic"><span data-ico="activity"></span> <span class="nav-label">Active Focus</span></span><span class="nav-badge" id="badgeActiveOnly">0</span></button>
+      <button class="nav-item" data-view="terminal"><span class="nav-ic"><span data-ico="terminal"></span> <span class="nav-label">Terminal</span></span><span class="nav-badge" id="badgeTabs">1</span></button>
+      <button class="nav-item" data-view="files"><span class="nav-ic"><span data-ico="folder"></span> <span class="nav-label">Storage</span></span><span class="nav-badge" id="badgeFiles">-</span></button>
+      <button class="nav-item" data-view="network"><span class="nav-ic"><span data-ico="wifi"></span> <span class="nav-label">Network</span></span><span class="nav-badge">Lab</span></button>
+      <button class="nav-item" data-view="device"><span class="nav-ic"><span data-ico="smartphone"></span> <span class="nav-label">Device</span></span><span class="nav-badge" id="badgeOnline">0</span></button>
+      <button class="nav-item" data-view="automation"><span class="nav-ic"><span data-ico="clock"></span> <span class="nav-label">Automation</span></span><span class="nav-badge" id="badgeSched">0</span></button>
+      <button class="nav-item" data-view="studio"><span class="nav-ic"><span data-ico="sliders"></span> <span class="nav-label">Fleet &amp; Studio</span></span><span class="nav-badge">UI</span></button>
     </nav>
 
     <div class="side-footer">
-      <button class="btn sm" id="openCmdPaletteBtn">⌘ <span class="nav-label">Command Palette</span> <span class="kbd">Ctrl+K</span></button>
-      <button class="btn sm" id="quickAddSideBtn">➕ <span class="nav-label">Queue Download</span> <span class="kbd">N</span></button>
+      <button class="btn sm" id="openCmdPaletteBtn"><span data-ico="command"></span> <span class="nav-label">Command Palette</span> <span class="kbd">Ctrl+K</span></button>
+      <button class="btn sm" id="quickAddSideBtn"><span data-ico="plus"></span> <span class="nav-label">Queue Download</span> <span class="kbd">N</span></button>
       <div style="display:flex;gap:6px;">
-        <button class="btn sm" style="flex:1;" id="cycleThemeBtn" title="Cycle Theme">🎨</button>
-        <button class="btn sm" style="flex:1;" id="cycleMotionBtn" title="Cycle Motion">🎞</button>
-        <button class="btn sm" style="flex:1;" id="toggleSidebarBtn" title="Collapse Sidebar">⇔</button>
+        <button class="btn sm" style="flex:1;" id="cycleThemeBtn" title="Cycle Theme"><span data-ico="palette"></span></button>
+        <button class="btn sm" style="flex:1;" id="cycleMotionBtn" title="Cycle Motion"><span data-ico="film"></span></button>
+        <button class="btn sm" style="flex:1;" id="toggleSidebarBtn" title="Collapse Sidebar"><span data-ico="sidebar"></span></button>
       </div>
     </div>
   </aside>
@@ -491,23 +514,24 @@ export function renderLiveViewHtml(opts: {
         <span class="top-sub" id="topSubLabel">All Devices</span>
       </div>
       <div class="top-right">
-        <span class="conn-pill offline" id="connPill"><span class="conn-dot"></span><span id="connText">Connecting…</span></span>
+        <span class="conn-pill offline" id="connPill"><span class="conn-dot"></span><span id="connText">Connecting...</span></span>
         <span class="kbd" id="syncAgeBadge">0s</span>
-        <button class="btn sm" id="forceSyncBtn" title="Force Sync (R)">🔄 Sync</button>
-        <button class="btn sm" id="notifBtn" title="Notifications">🔔 <span id="notifCount">0</span></button>
-        <button class="btn sm primary" id="quickAddTopBtn">➕ Add URL</button>
+        <button class="btn sm" id="forceSyncBtn" title="Force Sync (R)"><span data-ico="refresh"></span> Sync</button>
+        <button class="btn sm" id="notifBtn" title="Notifications"><span data-ico="bell"></span> <span id="notifCount">0</span></button>
+        <button class="btn sm primary" id="quickAddTopBtn"><span data-ico="plus"></span> Add URL</button>
       </div>
     </header>
 
     <main class="content">
       <div class="tablet-nav" id="tabletNav">
-        <button class="nav-btn active" data-view="downloads">⚡ Downloads</button>
-        <button class="nav-btn" data-view="terminal">💻 Terminal</button>
-        <button class="nav-btn" data-view="files">📁 Storage</button>
-        <button class="nav-btn" data-view="network">📡 Network</button>
-        <button class="nav-btn" data-view="device">📱 Device</button>
-        <button class="nav-btn" data-view="automation">⏱ Automation</button>
-        <button class="nav-btn" data-view="studio">🎛 Studio</button>
+        <button class="nav-btn active" data-view="downloads"><span data-ico="bolt"></span> Downloads</button>
+        <button class="nav-btn" data-view="active"><span data-ico="activity"></span> Active Focus</button>
+        <button class="nav-btn" data-view="terminal"><span data-ico="terminal"></span> Terminal</button>
+        <button class="nav-btn" data-view="files"><span data-ico="folder"></span> Storage</button>
+        <button class="nav-btn" data-view="network"><span data-ico="wifi"></span> Network</button>
+        <button class="nav-btn" data-view="device"><span data-ico="smartphone"></span> Device</button>
+        <button class="nav-btn" data-view="automation"><span data-ico="clock"></span> Automation</button>
+        <button class="nav-btn" data-view="studio"><span data-ico="sliders"></span> Studio</button>
       </div>
 
       <!-- Zero-Shake Deterministic Fleet Strip -->
@@ -542,13 +566,14 @@ export function renderLiveViewHtml(opts: {
             <div style="display:flex;gap:8px;flex:1;min-width:240px;flex-wrap:wrap;">
               <input class="input" id="quickUrlInput" placeholder="Paste HTTP/HTTPS/Magnet URL to queue immediately..." style="flex:1;min-width:180px;" />
               <input class="input" id="quickNameInput" placeholder="Optional filename" style="width:170px;" />
-              <button class="btn primary" id="quickQueueBtn">⬇ Download</button>
+              <button class="btn primary" id="quickQueueBtn"><span data-ico="download"></span> Download</button>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn sm" id="pauseAllBtn">⏸ Pause All</button>
-              <button class="btn sm" id="resumeAllBtn">▶ Resume All</button>
-              <button class="btn sm" id="cleanDoneBtn">🧹 Clean Done</button>
-              <button class="btn sm" id="exportQueueBtn">📤 Export JSON</button>
+              <button class="btn sm primary" id="openActiveFocusBtn"><span data-ico="activity"></span> Active Focus (<span id="activeFocusBtnCount">0</span>)</button>
+              <button class="btn sm" id="pauseAllBtn"><span data-ico="pause"></span> Pause All</button>
+              <button class="btn sm" id="resumeAllBtn"><span data-ico="play"></span> Resume All</button>
+              <button class="btn sm" id="cleanDoneBtn"><span data-ico="trash"></span> Clean Done</button>
+              <button class="btn sm" id="exportQueueBtn"><span data-ico="upload"></span> Export JSON</button>
             </div>
           </div>
 
@@ -569,22 +594,61 @@ export function renderLiveViewHtml(opts: {
                 <option value="size">Sort: Size</option>
                 <option value="name">Sort: Name</option>
               </select>
-              <button class="btn sm" id="toggleTaskViewBtn">⊞ Table</button>
-              <button class="btn sm" id="selectAllTasksBtn">☑ Select</button>
+              <button class="btn sm" id="toggleTaskViewBtn"><span data-ico="grid"></span> Table</button>
+              <button class="btn sm" id="selectAllTasksBtn"><span data-ico="check"></span> Select</button>
             </div>
           </div>
           <div id="batchTaskBar" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <span class="mono" id="batchCountLbl" style="font-size:0.78rem;">0 selected</span>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn sm" id="batchPauseBtn">⏸ Pause Selected</button>
-              <button class="btn sm" id="batchResumeBtn">▶ Resume Selected</button>
-              <button class="btn sm danger" id="batchStopBtn">🛑 Stop Selected</button>
+              <button class="btn sm" id="batchPauseBtn"><span data-ico="pause"></span> Pause Selected</button>
+              <button class="btn sm" id="batchResumeBtn"><span data-ico="play"></span> Resume Selected</button>
+              <button class="btn sm danger" id="batchStopBtn"><span data-ico="stop"></span> Stop Selected</button>
               <button class="btn sm" id="batchClearSelBtn">Clear</button>
             </div>
           </div>
         </div>
 
         <div id="taskContainer" class="task-list"></div>
+      </section>
+
+      <!-- VIEW 1B: ACTIVE DOWNLOADS FOCUS (Parts, Speed Graph, Storage ONLY for current downloads) -->
+      <section class="view" id="view-active">
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-lbl">Active Downloads</div>
+            <div class="kpi-val num" id="afCount">0</div>
+            <div class="kpi-sub" id="afSpeedSub">0 B/s live</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-lbl">Active Storage (Done / Total)</div>
+            <div class="kpi-val num" id="afStorage">0 B / 0 B</div>
+            <div class="kpi-sub" id="afRemainSub">0 B remaining</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-lbl">Disk Impact (Active Only)</div>
+            <div class="kpi-val num" id="afDiskPct">0%</div>
+            <div class="kpi-sub" id="afDiskSub">-- free on target</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-lbl">Active Speed Graph</div>
+            <svg id="activeSpark" viewBox="0 0 220 46" style="width:100%;height:46px;"></svg>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:14px;">
+          <div class="card-head">
+            <div class="card-title"><span data-ico="activity"></span> Current Downloading Monitor (Parts, Speed &amp; Storage)</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn sm primary" id="afRefreshPartsBtn"><span data-ico="refresh"></span> Inspect All Parts</button>
+              <button class="btn sm" id="afBackDownloadsBtn"><span data-ico="chevronLeft"></span> All Downloads</button>
+            </div>
+          </div>
+          <div class="pbar" style="height:9px;margin-bottom:8px;"><div class="pfill active" id="afTotalBar" style="width:0%;"></div></div>
+          <div id="afStoragePaths" class="chip-list"></div>
+        </div>
+
+        <div id="activeFocusList" class="task-list"></div>
       </section>
 
       <!-- VIEW 2: TERMINAL (Windows Terminal-style CLI) -->
@@ -594,16 +658,17 @@ export function renderLiveViewHtml(opts: {
             <div class="wt-tabs" id="termTabs"></div>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <span class="kbd" id="termDevLabel">offline</span>
-              <button class="btn sm" id="newTermTabBtn">➕ Tab</button>
-              <button class="btn sm" id="termBroadcastBtn" title="Broadcast command to all online devices">📡 All: OFF</button>
-              <button class="btn sm" id="termWrapBtn">↩ Wrap</button>
+              <button class="btn sm" id="newTermTabBtn"><span data-ico="plus"></span> Tab</button>
+              <button class="btn sm" id="termBgModeBtn" title="Run commands as persistent background server (shell_bg)"><span data-ico="server"></span> Server Mode: OFF</button>
+              <button class="btn sm" id="termBroadcastBtn" title="Broadcast command to all online devices"><span data-ico="wifi"></span> All: OFF</button>
+              <button class="btn sm" id="termWrapBtn">Wrap</button>
               <button class="btn sm" id="termFontDownBtn">A-</button>
               <button class="btn sm" id="termFontUpBtn">A+</button>
-              <button class="btn sm" id="termCopyBtn">📋 Copy</button>
-              <button class="btn sm" id="termExportBtn">💾 .log</button>
-              <button class="btn sm" id="termResetCwdBtn">↺ Reset CWD</button>
-              <button class="btn sm" id="termClearBtn">🧹 Clear</button>
-              <button class="btn sm" id="termMaxBtn">⛶ Max</button>
+              <button class="btn sm" id="termCopyBtn"><span data-ico="copy"></span> Copy</button>
+              <button class="btn sm" id="termExportBtn"><span data-ico="save"></span> .log</button>
+              <button class="btn sm" id="termResetCwdBtn">Reset CWD</button>
+              <button class="btn sm" id="termClearBtn"><span data-ico="trash"></span> Clear</button>
+              <button class="btn sm" id="termMaxBtn"><span data-ico="maximize"></span> Max</button>
             </div>
           </div>
           <div class="wt-macros" id="termMacros">
@@ -618,28 +683,49 @@ export function renderLiveViewHtml(opts: {
             <button class="btn sm" data-macro="whoami && pwd">WhoAmI</button>
             <input class="input" id="termFindInput" placeholder="Find in output..." style="margin-left:auto;padding:4px 8px;width:150px;font-size:0.74rem;" />
           </div>
-          <div class="wt-canvas" id="termCanvas">Remote Termux Shell ready. Type a command or click a macro.</div>
+          <div class="wt-canvas" id="termCanvas">Remote Termux Shell ready. Type a command, append &amp; for background server, or click a macro.</div>
+          <div id="rerunBgBar" style="display:none;padding:7px 12px;background:rgba(56,189,248,0.08);border-top:1px solid var(--border);align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:0.76rem;color:var(--text-2);" id="rerunBgHint">Command exited with no output or timed out.</span>
+            <button class="btn sm primary" id="rerunBgBtn"><span data-ico="server"></span> Launch as Background Server</button>
+          </div>
           <div class="wt-prompt-bar">
             <span class="wt-prompt-lbl" id="termPromptLbl">termux@device:~$</span>
-            <input class="wt-input" id="termInput" placeholder="Enter shell command (Tab=complete, ↑↓=history)..." autocomplete="off" />
+            <input class="wt-input" id="termInput" placeholder="Enter command (Tab=complete, Up/Down=history, end with &amp; for server)..." autocomplete="off" />
             <select class="select" id="termTimeoutSelect" style="padding:4px 8px;font-size:0.74rem;">
               <option value="30">30s</option>
               <option value="60" selected>60s</option>
               <option value="180">180s</option>
             </select>
-            <button class="btn sm primary" id="runShellBtn">▶ Run</button>
-            <button class="btn sm" id="runShellBgBtn" title="Run in background (shell_bg)">⚙ BG</button>
+            <button class="btn sm primary" id="runShellBtn"><span data-ico="play"></span> Run</button>
+            <button class="btn sm" id="runShellBgBtn" title="Run in background server (shell_bg)"><span data-ico="server"></span> BG Server</button>
           </div>
+        </div>
+
+        <!-- Live Server Console (auto-tails active shell_bg job) -->
+        <div class="server-console" id="serverConsoleCard" style="display:none;">
+          <div class="server-console-head">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="badge active" id="scStatusBadge">RUNNING</span>
+              <span class="mono" style="font-size:0.78rem;font-weight:700;" id="scTitle">Server Job</span>
+              <span class="mono" style="font-size:0.72rem;color:var(--muted);" id="scMeta"></span>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn sm" id="scRefreshBtn"><span data-ico="refresh"></span> Tail</button>
+              <button class="btn sm danger" id="scStopBtn"><span data-ico="stop"></span> Stop Server</button>
+              <button class="btn sm" id="scCloseBtn"><span data-ico="x"></span></button>
+            </div>
+          </div>
+          <div class="server-console-out" id="serverConsoleOut">Waiting for server output...</div>
         </div>
 
         <div class="card" style="margin-top:14px;">
           <div class="card-head">
-            <div class="card-title">⚙ Background Shell Jobs (shell_bg)</div>
+            <div class="card-title"><span data-ico="server"></span> Background Shell Jobs (shell_bg)</div>
             <div style="display:flex;gap:6px;">
-              <button class="btn sm" id="refreshJobsBtn">🔄 Refresh Jobs</button>
+              <button class="btn sm" id="refreshJobsBtn"><span data-ico="refresh"></span> Refresh Jobs</button>
             </div>
           </div>
-          <div id="shellJobsList" class="out-box" style="max-height:200px;">Click Refresh Jobs to load background tasks.</div>
+          <div id="shellJobsList" class="out-box" style="max-height:220px;">Click Refresh Jobs to load background tasks.</div>
         </div>
       </section>
 
@@ -649,14 +735,14 @@ export function renderLiveViewHtml(opts: {
           <div class="toolbar">
             <div class="crumbs" id="fileBreadcrumbs"></div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn sm" id="filesUpBtn">⬆ Up</button>
-              <button class="btn sm" id="filesHomeBtn">🏠 Home</button>
-              <button class="btn sm" id="filesMkdirBtn">📁+ Mkdir</button>
-              <button class="btn sm" id="filesSummaryBtn">💾 Summary</button>
-              <button class="btn sm" id="filesLargestBtn">🐘 Largest</button>
-              <button class="btn sm" id="filesOrphansBtn">🧹 Orphans</button>
-              <button class="btn sm" id="filesViewModeBtn">⊞ Grid</button>
-              <button class="btn sm primary" id="filesRefreshBtn">🔄 Refresh</button>
+              <button class="btn sm" id="filesUpBtn"><span data-ico="arrowUp"></span> Up</button>
+              <button class="btn sm" id="filesHomeBtn"><span data-ico="home"></span> Home</button>
+              <button class="btn sm" id="filesMkdirBtn"><span data-ico="plus"></span> Mkdir</button>
+              <button class="btn sm" id="filesSummaryBtn"><span data-ico="save"></span> Summary</button>
+              <button class="btn sm" id="filesLargestBtn"><span data-ico="barChart"></span> Largest</button>
+              <button class="btn sm" id="filesOrphansBtn"><span data-ico="trash"></span> Orphans</button>
+              <button class="btn sm" id="filesViewModeBtn"><span data-ico="grid"></span> Grid</button>
+              <button class="btn sm primary" id="filesRefreshBtn"><span data-ico="refresh"></span> Refresh</button>
             </div>
           </div>
           <div class="toolbar" style="margin-bottom:0;">
@@ -669,15 +755,15 @@ export function renderLiveViewHtml(opts: {
             </div>
             <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
               <input class="input" id="fileSearchInput" placeholder="Filter / deep search..." style="width:180px;padding:6px 10px;" />
-              <button class="btn sm" id="fileDeepSearchBtn" title="Search across all folders">🔎 Deep</button>
+              <button class="btn sm" id="fileDeepSearchBtn" title="Search across all folders"><span data-ico="search"></span> Deep</button>
               <select class="select" id="fileSortSelect" style="padding:6px 10px;">
                 <option value="size">Sort: Largest</option>
                 <option value="date">Sort: Newest</option>
                 <option value="name">Sort: Name</option>
               </select>
-              <button class="btn sm" id="filesPrevPageBtn">◀</button>
+              <button class="btn sm" id="filesPrevPageBtn"><span data-ico="chevronLeft"></span></button>
               <span class="mono" id="filesPageLbl" style="font-size:0.74rem;">1/1</span>
-              <button class="btn sm" id="filesNextPageBtn">▶</button>
+              <button class="btn sm" id="filesNextPageBtn"><span data-ico="chevronRight"></span></button>
             </div>
           </div>
         </div>
@@ -690,10 +776,10 @@ export function renderLiveViewHtml(opts: {
         <div class="grid-2">
           <div class="card">
             <div class="card-head">
-              <div class="card-title">📶 Wi-Fi Control &amp; Scanner</div>
+              <div class="card-title"><span data-ico="wifi"></span> Wi-Fi Control &amp; Scanner</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button class="btn sm" id="wifiInfoBtn">Info</button>
-                <button class="btn sm primary" id="wifiScanBtn">🔍 Scan</button>
+                <button class="btn sm primary" id="wifiScanBtn"><span data-ico="search"></span> Scan</button>
                 <button class="btn sm success" id="wifiOnBtn">ON</button>
                 <button class="btn sm danger" id="wifiOffBtn">OFF</button>
               </div>
@@ -704,11 +790,11 @@ export function renderLiveViewHtml(opts: {
 
           <div class="card">
             <div class="card-head">
-              <div class="card-title">🌐 Diagnostics &amp; Speedtest</div>
+              <div class="card-title"><span data-ico="globe"></span> Diagnostics &amp; Speedtest</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button class="btn sm primary" id="speedtestBtn">🚀 Speedtest</button>
-                <button class="btn sm" id="ipInfoBtn">🌍 Public IP</button>
-                <button class="btn sm" id="netstatsBtn">📊 Netstats</button>
+                <button class="btn sm primary" id="speedtestBtn"><span data-ico="bolt"></span> Speedtest</button>
+                <button class="btn sm" id="ipInfoBtn"><span data-ico="globe"></span> Public IP</button>
+                <button class="btn sm" id="netstatsBtn"><span data-ico="barChart"></span> Netstats</button>
               </div>
             </div>
             <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
@@ -726,15 +812,15 @@ export function renderLiveViewHtml(opts: {
       <section class="view" id="view-device">
         <div class="card" style="margin-bottom:14px;">
           <div class="card-head">
-            <div class="card-title">📱 Hardware &amp; Power Controls</div>
+            <div class="card-title"><span data-ico="smartphone"></span> Hardware &amp; Power Controls</div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn sm primary" id="sysinfoBtn">💻 SysInfo</button>
-              <button class="btn sm" id="batteryBtn">🔋 Battery</button>
-              <button class="btn sm" id="screenshotBtn">📸 Screenshot</button>
-              <button class="btn sm" id="locateBtn">📍 GPS Locate</button>
-              <button class="btn sm" id="wakeOnBtn">☀ WakeLock ON</button>
-              <button class="btn sm" id="wakeOffBtn">🌙 WakeLock OFF</button>
-              <button class="btn sm warn" id="selfUpdateBtn">⬆ Update Agent</button>
+              <button class="btn sm primary" id="sysinfoBtn"><span data-ico="terminal"></span> SysInfo</button>
+              <button class="btn sm" id="batteryBtn"><span data-ico="battery"></span> Battery</button>
+              <button class="btn sm" id="screenshotBtn"><span data-ico="camera"></span> Screenshot</button>
+              <button class="btn sm" id="locateBtn"><span data-ico="mapPin"></span> GPS Locate</button>
+              <button class="btn sm" id="wakeOnBtn"><span data-ico="sun"></span> WakeLock ON</button>
+              <button class="btn sm" id="wakeOffBtn"><span data-ico="moon"></span> WakeLock OFF</button>
+              <button class="btn sm warn" id="selfUpdateBtn"><span data-ico="arrowUp"></span> Update Agent</button>
             </div>
           </div>
           <div id="deviceTiles" class="grid-3"></div>
@@ -744,9 +830,9 @@ export function renderLiveViewHtml(opts: {
         <div class="grid-2">
           <div class="card">
             <div class="card-head">
-              <div class="card-title">📋 Clipboard &amp; SSH Daemon</div>
+              <div class="card-title"><span data-ico="copy"></span> Clipboard &amp; SSH Daemon</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button class="btn sm" id="clipGetBtn">📥 Get Clip</button>
+                <button class="btn sm" id="clipGetBtn"><span data-ico="download"></span> Get Clip</button>
                 <button class="btn sm" id="sshStartBtn">SSH Start</button>
                 <button class="btn sm" id="sshStopBtn">SSH Stop</button>
                 <button class="btn sm" id="sshStatusBtn">SSH Status</button>
@@ -754,14 +840,14 @@ export function renderLiveViewHtml(opts: {
             </div>
             <div style="display:flex;gap:6px;margin-bottom:8px;">
               <input class="input" id="clipSetInput" placeholder="Text to push to phone clipboard..." style="flex:1;" />
-              <button class="btn sm primary" id="clipSetBtn">📤 Push</button>
+              <button class="btn sm primary" id="clipSetBtn"><span data-ico="upload"></span> Push</button>
             </div>
             <div id="devMiscOut" class="out-box">Clipboard &amp; SSH output appears here.</div>
           </div>
 
           <div class="card">
             <div class="card-head">
-              <div class="card-title">📜 Live Logs &amp; Processes</div>
+              <div class="card-title"><span data-ico="fileText"></span> Live Logs &amp; Processes</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <select class="select" id="logKindSelect" style="padding:4px 8px;">
                   <option value="bot">bot</option>
@@ -773,8 +859,8 @@ export function renderLiveViewHtml(opts: {
                   <option value="80">80 lines</option>
                   <option value="150">150 lines</option>
                 </select>
-                <button class="btn sm primary" id="loadLogsBtn">📜 Logs</button>
-                <button class="btn sm" id="loadProcsBtn">⚙ Procs</button>
+                <button class="btn sm primary" id="loadLogsBtn"><span data-ico="fileText"></span> Logs</button>
+                <button class="btn sm" id="loadProcsBtn"><span data-ico="settings"></span> Procs</button>
               </div>
             </div>
             <div id="devLogsOut" class="out-box">Select a log source or click Procs.</div>
@@ -787,13 +873,13 @@ export function renderLiveViewHtml(opts: {
         <div class="grid-2">
           <div class="card">
             <div class="card-head">
-              <div class="card-title">⏰ Scheduled Downloads</div>
-              <button class="btn sm" id="refreshSchedBtn">🔄 Refresh</button>
+              <div class="card-title"><span data-ico="clock"></span> Scheduled Downloads</div>
+              <button class="btn sm" id="refreshSchedBtn"><span data-ico="refresh"></span> Refresh</button>
             </div>
             <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
               <input class="input" id="schedTimeInput" placeholder="When (e.g. 23:30 or +30m)" style="width:165px;" />
               <input class="input" id="schedUrlInput" placeholder="Download URL" style="flex:1;" />
-              <button class="btn sm primary" id="addSchedBtn">➕ Schedule</button>
+              <button class="btn sm primary" id="addSchedBtn"><span data-ico="plus"></span> Schedule</button>
             </div>
             <div id="schedList" style="display:flex;flex-direction:column;gap:6px;">
               <div class="out-box">Click Refresh to load schedules.</div>
@@ -802,10 +888,10 @@ export function renderLiveViewHtml(opts: {
 
           <div class="card">
             <div class="card-head">
-              <div class="card-title">🛡 Hub Audit Log &amp; Aria2 Engine</div>
+              <div class="card-title"><span data-ico="shield"></span> Hub Audit Log &amp; Aria2 Engine</div>
               <div style="display:flex;gap:6px;">
-                <button class="btn sm" id="saveAriaSessionBtn">💾 Save Session</button>
-                <button class="btn sm primary" id="loadAuditBtn">🔄 Hub Audit</button>
+                <button class="btn sm" id="saveAriaSessionBtn"><span data-ico="save"></span> Save Session</button>
+                <button class="btn sm primary" id="loadAuditBtn"><span data-ico="refresh"></span> Hub Audit</button>
               </div>
             </div>
             <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
@@ -823,10 +909,10 @@ export function renderLiveViewHtml(opts: {
       <section class="view" id="view-studio">
         <div class="card" style="margin-bottom:14px;">
           <div class="card-head">
-            <div class="card-title">🎛 UI Customization Studio (Nexus v5)</div>
+            <div class="card-title"><span data-ico="sliders"></span> UI Customization Studio (Nexus v5)</div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn sm" id="exportPrefsBtn">📤 Export Prefs</button>
-              <button class="btn sm danger" id="resetPrefsBtn">↺ Reset</button>
+              <button class="btn sm" id="exportPrefsBtn"><span data-ico="upload"></span> Export Prefs</button>
+              <button class="btn sm danger" id="resetPrefsBtn">Reset</button>
             </div>
           </div>
           <div class="grid-3">
@@ -884,7 +970,7 @@ export function renderLiveViewHtml(opts: {
 
         <div class="card" style="margin-bottom:14px;">
           <div class="card-head">
-            <div class="card-title">📊 Multi-Device Fleet Matrix</div>
+            <div class="card-title"><span data-ico="barChart"></span> Multi-Device Fleet Matrix</div>
           </div>
           <div class="tbl-wrap">
             <table>
@@ -898,7 +984,7 @@ export function renderLiveViewHtml(opts: {
 
         <div class="card">
           <div class="card-head">
-            <div class="card-title">✨ Nexus v5 Upgrades &amp; Capabilities</div>
+            <div class="card-title"><span data-ico="bolt"></span> Nexus v5 Upgrades &amp; Capabilities</div>
             <span class="badge active" id="upgradeCountBadge">95+ UI · 70+ Features</span>
           </div>
           <div class="chip-list" id="upgradesInventory"></div>
@@ -908,22 +994,23 @@ export function renderLiveViewHtml(opts: {
   </div>
 </div>
 
-<!-- Mobile Bottom Nav (All 7 Views) -->
+<!-- Mobile Bottom Nav -->
 <nav class="bottom-nav" id="bottomNav">
-  <button class="nav-btn active" data-view="downloads">⚡<span>Tasks</span></button>
-  <button class="nav-btn" data-view="terminal">💻<span>Shell</span></button>
-  <button class="nav-btn" data-view="files">📁<span>Files</span></button>
-  <button class="nav-btn" data-view="network">📡<span>Net</span></button>
-  <button class="nav-btn" data-view="device">📱<span>Dev</span></button>
-  <button class="nav-btn" data-view="automation">⏱<span>Auto</span></button>
-  <button class="nav-btn" data-view="studio">🎛<span>Studio</span></button>
+  <button class="nav-btn active" data-view="downloads"><span data-ico="bolt"></span><span>Tasks</span></button>
+  <button class="nav-btn" data-view="active"><span data-ico="activity"></span><span>Live</span></button>
+  <button class="nav-btn" data-view="terminal"><span data-ico="terminal"></span><span>Shell</span></button>
+  <button class="nav-btn" data-view="files"><span data-ico="folder"></span><span>Files</span></button>
+  <button class="nav-btn" data-view="network"><span data-ico="wifi"></span><span>Net</span></button>
+  <button class="nav-btn" data-view="device"><span data-ico="smartphone"></span><span>Dev</span></button>
+  <button class="nav-btn" data-view="automation"><span data-ico="clock"></span><span>Auto</span></button>
+  <button class="nav-btn" data-view="studio"><span data-ico="sliders"></span><span>Studio</span></button>
 </nav>
 
 <!-- Inspector Drawer -->
 <aside class="drawer" id="inspectorDrawer">
   <div class="card-head">
     <div class="card-title" id="drawerTitle">Inspector</div>
-    <button class="btn sm" id="closeDrawerBtn">✕</button>
+    <button class="btn sm" id="closeDrawerBtn"><span data-ico="x"></span></button>
   </div>
   <div id="drawerBody"></div>
 </aside>
@@ -941,7 +1028,7 @@ export function renderLiveViewHtml(opts: {
   <div class="modal">
     <div class="card-head">
       <div class="card-title" id="modalTitle">Action</div>
-      <button class="btn sm" id="closeModalBtn">✕</button>
+      <button class="btn sm" id="closeModalBtn"><span data-ico="x"></span></button>
     </div>
     <div id="modalBody"></div>
   </div>
@@ -951,7 +1038,74 @@ export function renderLiveViewHtml(opts: {
 
 <script>
 const BOOT = ${boot};
+const SVG_PATHS = {
+  bolt: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+  activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+  terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
+  folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+  file: '<path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/>',
+  wifi: '<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/>',
+  smartphone: '<rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
+  command: '<path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"/>',
+  plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+  palette: '<circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>',
+  film: '<rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/>',
+  sidebar: '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="9" y1="3" x2="9" y2="21"/>',
+  refresh: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
+  bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+  pause: '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>',
+  play: '<polygon points="5 3 19 12 5 21 5 3"/>',
+  stop: '<rect x="4" y="4" width="16" height="16" rx="2"/>',
+  trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  gauge: '<path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+  arrowUp: '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>',
+  home: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+  search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+  barChart: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+  battery: '<rect x="1" y="6" width="18" height="12" rx="2" ry="2"/><line x1="23" y1="13" x2="23" y2="11"/>',
+  camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+  mapPin: '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
+  sun: '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>',
+  moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+  fileText: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+  maximize: '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>',
+  x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="currentColor"/>',
+  starOff: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+  chevronLeft: '<polyline points="15 18 9 12 15 6"/>',
+  chevronRight: '<polyline points="9 18 15 12 9 6"/>',
+  grid: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>',
+  list: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>',
+  server: '<rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  hash: '<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>',
+};
+function svgIcon(name, cls = "") {
+  const p = SVG_PATHS[name] || SVG_PATHS.bolt;
+  return '<svg class="ico ' + cls + '" viewBox="0 0 24 24" aria-hidden="true">' + p + '</svg>';
+}
+if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+  document.querySelectorAll("[data-ico]").forEach((el) => {
+    el.innerHTML = svgIcon(el.dataset.ico);
+  });
+}
 let state = { devices: [], snapshots: {} };
+let activeSpeedHistory = new Array(32).fill(0);
+let activePartsCache = {};
+let termBgMode = false;
+let lastFgCmd = "";
+let scJob = null;
+let scTimer = null;
 let selectedDevice = BOOT.device || "";
 let activeView = "downloads";
 let activeFilter = "active";
@@ -1141,14 +1295,15 @@ function renderFleet(devices) {
   const items = [
     {
       key: "__all__", id: "",
-      title: "🌐 All Devices", right: onlineCount + "/" + sorted.length,
+      titleHtml: svgIcon("globe", "ico-sm") + " <span>All Devices</span>",
+      rightHtml: esc(onlineCount + "/" + sorted.length),
       rightColor: "var(--green)", sub: "Fleet overview",
       pct: sorted.length ? (onlineCount / sorted.length) * 100 : 0,
     },
     ...sorted.map(d => ({
       key: d.device_id, id: d.device_id,
-      title: (d.online ? "🟢 " : "🔴 ") + (d.name || d.device_id),
-      right: (prefs.pinned || []).includes(d.device_id) ? "★ " + d.device_id : d.device_id,
+      titleHtml: '<span class="dot-status ' + (d.online ? "on" : "off") + '"></span> <span>' + esc(d.name || d.device_id) + '</span>',
+      rightHtml: ((prefs.pinned || []).includes(d.device_id) ? svgIcon("star", "ico-sm") + " " : "") + esc(d.device_id),
       rightColor: "var(--muted)",
       sub: fmtBytes(d.download_speed) + "/s · " + fmtBytes(d.free_bytes) + " free",
       pct: d.total_bytes > 0 ? Math.min(100, Math.max(0, ((d.total_bytes - d.free_bytes) / d.total_bytes) * 100)) : 0,
@@ -1170,7 +1325,7 @@ function renderFleet(devices) {
       el.className = "dev-card";
       el.dataset.pickDevice = it.id;
       el.innerHTML =
-        '<div class="dev-card-top"><span class="dc-title"></span><span class="dc-right"></span></div>' +
+        '<div class="dev-card-top"><span class="dc-title" style="display:inline-flex;align-items:center;gap:6px;"></span><span class="dc-right" style="display:inline-flex;align-items:center;gap:4px;"></span></div>' +
         '<div class="dev-card-sub"></div>' +
         '<div class="mini-bar"><div class="mini-fill"></div></div>';
       fleetNodes.set(it.key, el);
@@ -1178,9 +1333,9 @@ function renderFleet(devices) {
     }
     el.classList.toggle("active", selectedDevice === it.id);
     const tEl = el.querySelector(".dc-title");
-    if (tEl && tEl.textContent !== it.title) tEl.textContent = it.title;
+    if (tEl && tEl.innerHTML !== it.titleHtml) tEl.innerHTML = it.titleHtml;
     const rEl = el.querySelector(".dc-right");
-    if (rEl && rEl.textContent !== it.right) rEl.textContent = it.right;
+    if (rEl && rEl.innerHTML !== it.rightHtml) rEl.innerHTML = it.rightHtml;
     if (rEl) rEl.style.color = it.rightColor;
     const sEl = el.querySelector(".dev-card-sub");
     if (sEl && sEl.textContent !== it.sub) sEl.textContent = it.sub;
@@ -1263,9 +1418,135 @@ function render(pushSpark = false) {
   const kFrS = document.getElementById("kpiFreeSub"); if (kFrS) kFrS.textContent = selectedDevice || "All online devices";
   const bDl = document.getElementById("badgeDownloads"); if (bDl) bDl.textContent = String(totalActive + totalWait);
 
+  const activeOnlyTasks = getScopedTasks().filter(x => x.task.status === "active");
+  const activeOnlySpeed = activeOnlyTasks.reduce((a, x) => a + Number(x.task.download_speed || 0), 0);
+  if (pushSpark) {
+    activeSpeedHistory.push(activeOnlySpeed);
+    if (activeSpeedHistory.length > 32) activeSpeedHistory.shift();
+  }
+  const bAf = document.getElementById("badgeActiveOnly"); if (bAf) bAf.textContent = String(activeOnlyTasks.length);
+  const bAfBtn = document.getElementById("activeFocusBtnCount"); if (bAfBtn) bAfBtn.textContent = String(activeOnlyTasks.length);
+
   drawSpark();
   renderTasks();
+  renderActiveFocus(activeOnlyTasks, scopedDevs);
   renderFleetMatrix(devices);
+}
+
+function drawActiveSpark() {
+  const svg = document.getElementById("activeSpark");
+  if (!svg) return;
+  const max = Math.max(1024, ...activeSpeedHistory);
+  const w = 220, h = 46, step = w / (activeSpeedHistory.length - 1);
+  const pts = activeSpeedHistory.map((v, i) => {
+    const x = (i * step).toFixed(1);
+    const y = (h - 4 - ((v / max) * (h - 8))).toFixed(1);
+    return x + "," + y;
+  }).join(" ");
+  const area = "0," + h + " " + pts + " " + w + "," + h;
+  svg.innerHTML =
+    '<defs><linearGradient id="asg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#34d399" stop-opacity="0.45"/><stop offset="100%" stop-color="#34d399" stop-opacity="0.02"/></linearGradient></defs>' +
+    '<polygon points="' + area + '" fill="url(#asg)"/>' +
+    '<polyline points="' + pts + '" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+}
+
+function renderActiveFocus(activeOnlyTasks, scopedDevs) {
+  const listEl = document.getElementById("activeFocusList");
+  if (!listEl) return;
+  drawActiveSpark();
+
+  const totalLen = activeOnlyTasks.reduce((a, x) => a + Number(x.task.total_length || 0), 0);
+  const doneLen = activeOnlyTasks.reduce((a, x) => a + Number(x.task.completed_length || 0), 0);
+  const remLen = Math.max(0, totalLen - doneLen);
+  const curSpd = activeOnlyTasks.reduce((a, x) => a + Number(x.task.download_speed || 0), 0);
+  const freeDisk = (scopedDevs || []).reduce((a, d) => a + Number(d.free_bytes || 0), 0);
+  const pctDone = totalLen > 0 ? Math.min(100, (doneLen / totalLen) * 100) : 0;
+  const diskImpact = freeDisk > 0 ? Math.min(100, (remLen / freeDisk) * 100) : 0;
+
+  const setT = (id, txt) => { const n = document.getElementById(id); if (n) n.textContent = txt; };
+  setT("afCount", String(activeOnlyTasks.length));
+  setT("afSpeedSub", fmtBytes(curSpd) + "/s live · ETA " + fmtEta(curSpd > 0 ? remLen / curSpd : Infinity));
+  setT("afStorage", fmtBytes(doneLen) + " / " + fmtBytes(totalLen));
+  setT("afRemainSub", fmtBytes(remLen) + " remaining for active downloads");
+  setT("afDiskPct", diskImpact.toFixed(1) + "%");
+  setT("afDiskSub", fmtBytes(freeDisk) + " free on target");
+  const bar = document.getElementById("afTotalBar");
+  if (bar) bar.style.width = pctDone.toFixed(1) + "%";
+
+  const pathsEl = document.getElementById("afStoragePaths");
+  if (pathsEl) {
+    if (activeOnlyTasks.length === 0) {
+      pathsEl.innerHTML = '<span class="chip">No active downloads writing to disk</span>';
+    } else {
+      pathsEl.innerHTML = activeOnlyTasks.map(({ device, task }) => {
+        const rem = Math.max(0, Number(task.total_length || 0) - Number(task.completed_length || 0));
+        return '<span class="chip">' + svgIcon("folder", "ico-sm") + ' ' + esc(device.device_id) + ': ' + esc(task.dir || task.file_path || "~/downloads") + ' (' + fmtBytes(rem) + ' left)</span>';
+      }).join("");
+    }
+  }
+
+  if (activeOnlyTasks.length === 0) {
+    listEl.innerHTML = '<div class="card"><div class="muted">No downloads are currently active. Queue or resume a download to monitor its parts, speed graph, and storage here.</div></div>';
+    return;
+  }
+
+  listEl.innerHTML = activeOnlyTasks.map(({ device, task }) => {
+    const tot = Number(task.total_length || 0);
+    const comp = Number(task.completed_length || 0);
+    const spd = Number(task.download_speed || 0);
+    const pct = tot > 0 ? Math.min(100, (comp / tot) * 100) : 0;
+    const rem = spd > 0 && tot > comp ? (tot - comp) / spd : Infinity;
+    const conns = Number(task.connections || 0);
+    const filledSegs = Math.round((pct / 100) * 16);
+    let segHtml = "";
+    for (let i = 0; i < 16; i++) {
+      const cls = i < filledSegs ? "done" : (i === filledSegs && spd > 0 ? "head" : "");
+      segHtml += '<div class="part-seg ' + cls + '"></div>';
+    }
+    const cacheKey = device.device_id + ":" + task.gid;
+    const detail = activePartsCache[cacheKey];
+    let partsHtml = "";
+    if (detail) {
+      const files = detail.files || [];
+      const servers = (detail.servers || []).flatMap(s => s.servers || []);
+      partsHtml =
+        '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-size:0.74rem;">' +
+          '<div class="muted" style="margin-bottom:4px;">Files / Parts (' + files.length + ') · Connected Servers (' + servers.length + ')</div>' +
+          files.slice(0, 4).map((f, idx) => {
+            const fl = Number(f.length || 0), fc = Number(f.completedLength || 0);
+            const fp = fl > 0 ? ((fc / fl) * 100).toFixed(1) : "0.0";
+            return '<div class="mono" style="margin-bottom:2px;">Part #' + (idx + 1) + ': ' + esc((f.path || "").split("/").pop() || "part") + ' — ' + fmtBytes(fc) + ' / ' + fmtBytes(fl) + ' (' + fp + '%)</div>';
+          }).join("") +
+          servers.slice(0, 4).map(sv =>
+            '<div class="mono" style="color:var(--accent);">Conn: ' + esc((sv.currentUri || "").slice(0, 68)) + ' @ ' + fmtBytes(Number(sv.downloadSpeed || 0)) + '/s</div>'
+          ).join("") +
+        '</div>';
+    }
+    return (
+      '<div class="task-card">' +
+        '<div class="task-top">' +
+          '<div class="task-name">' + esc(task.filename || task.gid) + '</div>' +
+          '<span class="badge active">active · ' + conns + ' parts</span>' +
+        '</div>' +
+        '<div class="parts-strip" title="16-segment progress (' + pct.toFixed(1) + '%)">' + segHtml + '</div>' +
+        '<div class="task-meta">' +
+          '<span>' + svgIcon("smartphone", "ico-sm") + ' ' + esc(device.device_id) + '</span>' +
+          '<span>' + svgIcon("barChart", "ico-sm") + ' ' + pct.toFixed(1) + '%</span>' +
+          '<span>' + svgIcon("save", "ico-sm") + ' ' + fmtBytes(comp) + ' / ' + fmtBytes(tot) + '</span>' +
+          '<span>' + svgIcon("bolt", "ico-sm") + ' ' + fmtBytes(spd) + '/s</span>' +
+          '<span>' + svgIcon("clock", "ico-sm") + ' ' + fmtEta(rem) + '</span>' +
+          '<span>' + svgIcon("server", "ico-sm") + ' ' + conns + ' conns</span>' +
+        '</div>' +
+        '<div class="task-actions">' +
+          '<button class="btn sm primary" data-af-parts="' + esc(device.device_id) + ':' + esc(task.gid) + '">' + svgIcon("search", "ico-sm") + ' Parts &amp; Servers</button>' +
+          '<button class="btn sm" data-op="pause" data-dev="' + esc(device.device_id) + '" data-gid="' + esc(task.gid) + '">' + svgIcon("pause", "ico-sm") + ' Pause</button>' +
+          '<button class="btn sm" data-op="limit" data-dev="' + esc(device.device_id) + '" data-gid="' + esc(task.gid) + '">' + svgIcon("gauge", "ico-sm") + ' Limit</button>' +
+          '<button class="btn sm" data-inspect-dev="' + esc(device.device_id) + '" data-inspect-gid="' + esc(task.gid) + '">' + svgIcon("fileText", "ico-sm") + ' Inspect</button>' +
+        '</div>' +
+        partsHtml +
+      '</div>'
+    );
+  }).join("");
 }
 
 /* Keyed Zero-Flicker Task Renderer */
@@ -1375,7 +1656,7 @@ function renderTasks() {
           '<span class="tm-spd"></span><span class="tm-eta"></span><span class="mono tm-gid"></span>' +
         '</div>' +
         '<div class="task-actions">' + buildTaskButtonsHtml(device.device_id, task) +
-          '<button class="btn sm" data-inspect-dev="' + esc(device.device_id) + '" data-inspect-gid="' + esc(task.gid) + '">🔍 Inspect</button>' +
+          '<button class="btn sm" data-inspect-dev="' + esc(device.device_id) + '" data-inspect-gid="' + esc(task.gid) + '">' + svgIcon("search", "ico-sm") + ' Inspect</button>' +
         '</div>';
       if (el && el.parentNode === container) container.replaceChild(next, el);
       else container.appendChild(next);
@@ -1391,13 +1672,17 @@ function renderTasks() {
     if (nm && nm.textContent !== nameTxt) nm.textContent = nameTxt;
     const pf = el.querySelector(".pfill");
     if (pf) pf.style.width = pct.toFixed(1) + "%";
-    const setTxt = (sel, txt) => { const n = el.querySelector(sel); if (n && n.textContent !== txt) n.textContent = txt; };
-    setTxt(".tm-dev", "📱 " + device.device_id);
-    setTxt(".tm-pct", "📊 " + pct.toFixed(1) + "%");
-    setTxt(".tm-bytes", "💾 " + fmtBytes(task.completed_length) + " / " + fmtBytes(task.total_length));
-    setTxt(".tm-spd", "⚡ " + fmtBytes(task.download_speed) + "/s");
-    setTxt(".tm-eta", "⏱ " + fmtEta(rem));
-    setTxt(".tm-gid", "🆔 " + task.gid);
+    const setMeta = (sel, ico, txt) => {
+      const n = el.querySelector(sel);
+      const html = svgIcon(ico, "ico-sm") + " " + esc(txt);
+      if (n && n.innerHTML !== html) n.innerHTML = html;
+    };
+    setMeta(".tm-dev", "smartphone", device.device_id);
+    setMeta(".tm-pct", "barChart", pct.toFixed(1) + "%");
+    setMeta(".tm-bytes", "save", fmtBytes(task.completed_length) + " / " + fmtBytes(task.total_length));
+    setMeta(".tm-spd", "bolt", fmtBytes(task.download_speed) + "/s");
+    setMeta(".tm-eta", "clock", fmtEta(rem));
+    setMeta(".tm-gid", "hash", task.gid);
 
     if (needReorder && container.children[idx] !== el) {
       container.insertBefore(el, container.children[idx] || null);
@@ -1409,30 +1694,30 @@ function buildTaskButtonsHtml(devId, task) {
   const d = esc(devId), g = esc(task.gid), fn = esc(task.filename || "");
   if (task.status === "active" || task.status === "waiting") {
     return (
-      '<button class="btn sm" data-op="pause" data-dev="' + d + '" data-gid="' + g + '">⏸ Pause</button>' +
-      '<button class="btn sm" data-op="link" data-dev="' + d + '" data-gid="' + g + '" data-name="' + fn + '">🔗 Link</button>' +
-      '<button class="btn sm" data-op="limit" data-dev="' + d + '" data-gid="' + g + '">🎚 Limit</button>' +
-      (task.status === "waiting" ? '<button class="btn sm" data-op="top" data-dev="' + d + '" data-gid="' + g + '">⬆ Top</button>' : '') +
-      '<button class="btn sm warn" data-op="stop" data-dev="' + d + '" data-gid="' + g + '">🛑 Stop</button>' +
-      '<button class="btn sm danger" data-op="delete" data-dev="' + d + '" data-gid="' + g + '">🗑 Delete</button>'
+      '<button class="btn sm" data-op="pause" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("pause", "ico-sm") + ' Pause</button>' +
+      '<button class="btn sm" data-op="link" data-dev="' + d + '" data-gid="' + g + '" data-name="' + fn + '">' + svgIcon("link", "ico-sm") + ' Link</button>' +
+      '<button class="btn sm" data-op="limit" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("gauge", "ico-sm") + ' Limit</button>' +
+      (task.status === "waiting" ? '<button class="btn sm" data-op="top" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("arrowUp", "ico-sm") + ' Top</button>' : '') +
+      '<button class="btn sm warn" data-op="stop" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("stop", "ico-sm") + ' Stop</button>' +
+      '<button class="btn sm danger" data-op="delete" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("trash", "ico-sm") + ' Delete</button>'
     );
   }
   if (task.status === "paused") {
     return (
-      '<button class="btn sm primary" data-op="resume" data-dev="' + d + '" data-gid="' + g + '">▶ Resume</button>' +
-      '<button class="btn sm" data-op="link" data-dev="' + d + '" data-gid="' + g + '" data-name="' + fn + '">🔗 Link</button>' +
-      '<button class="btn sm" data-op="limit" data-dev="' + d + '" data-gid="' + g + '">🎚 Limit</button>' +
-      '<button class="btn sm warn" data-op="stop" data-dev="' + d + '" data-gid="' + g + '">🛑 Stop</button>' +
-      '<button class="btn sm danger" data-op="delete" data-dev="' + d + '" data-gid="' + g + '">🗑 Delete</button>'
+      '<button class="btn sm primary" data-op="resume" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("play", "ico-sm") + ' Resume</button>' +
+      '<button class="btn sm" data-op="link" data-dev="' + d + '" data-gid="' + g + '" data-name="' + fn + '">' + svgIcon("link", "ico-sm") + ' Link</button>' +
+      '<button class="btn sm" data-op="limit" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("gauge", "ico-sm") + ' Limit</button>' +
+      '<button class="btn sm warn" data-op="stop" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("stop", "ico-sm") + ' Stop</button>' +
+      '<button class="btn sm danger" data-op="delete" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("trash", "ico-sm") + ' Delete</button>'
     );
   }
   if (task.status === "error") {
     return (
-      '<button class="btn sm primary" data-op="link" data-dev="' + d + '" data-gid="' + g + '" data-name="' + fn + '">🔗 Fix Link</button>' +
-      '<button class="btn sm danger" data-op="stop" data-dev="' + d + '" data-gid="' + g + '">🗑 Clear</button>'
+      '<button class="btn sm primary" data-op="link" data-dev="' + d + '" data-gid="' + g + '" data-name="' + fn + '">' + svgIcon("link", "ico-sm") + ' Fix Link</button>' +
+      '<button class="btn sm danger" data-op="stop" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("trash", "ico-sm") + ' Clear</button>'
     );
   }
-  return '<button class="btn sm danger" data-op="stop" data-dev="' + d + '" data-gid="' + g + '">🗑 Clear</button>';
+  return '<button class="btn sm danger" data-op="stop" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("trash", "ico-sm") + ' Clear</button>';
 }
 
 async function handleTaskOp(op, dev, gid, name) {
@@ -1498,7 +1783,7 @@ async function openTaskInspector(dev, gid) {
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">' +
       '<button class="btn sm" data-copy-text="' + esc(task.gid) + '">Copy GID</button>' +
       '<button class="btn sm" data-copy-text="' + esc(task.file_path || "") + '">Copy Path</button>' +
-      '<button class="btn sm" data-insp-mirror="' + esc(dev) + '" data-insp-gid="' + esc(task.gid) + '">➕ Add Mirror</button>' +
+      '<button class="btn sm" data-insp-mirror="' + esc(dev) + '" data-insp-gid="' + esc(task.gid) + '">' + svgIcon("plus", "ico-sm") + ' Add Mirror</button>' +
     '</div>' +
     '<div class="stat-tile"><div class="stat-tile-k">Live Aria2 Raw Telemetry</div><div id="inspRawOut" class="out-box" style="margin-top:6px;">Loading aria2_info...</div></div>';
   document.getElementById("inspectorDrawer").classList.add("open");
@@ -1569,7 +1854,7 @@ function renderTermTabs() {
   el.innerHTML = termTabs.map(t =>
     '<button class="wt-tab' + (t.id === activeTermId ? " active" : "") + '" data-term-id="' + t.id + '">' +
     '<span>' + esc(t.title) + '</span>' +
-    (termTabs.length > 1 ? '<span data-term-close="' + t.id + '" style="opacity:0.6;margin-left:4px;">✕</span>' : '') +
+    (termTabs.length > 1 ? '<span data-term-close="' + t.id + '" style="opacity:0.6;margin-left:4px;display:inline-flex;">' + svgIcon("x", "ico-sm") + '</span>' : '') +
     '</button>'
   ).join("");
   const b = document.getElementById("badgeTabs");
@@ -1613,17 +1898,70 @@ function getAutocompleteMatch(val) {
   return KNOWN_CMDS.find(c => c.startsWith(val) && c !== val) || "";
 }
 
+function stopServerConsolePoll() {
+  if (scTimer) { clearInterval(scTimer); scTimer = null; }
+}
+
+async function pollServerConsole() {
+  if (!scJob || !scJob.job_id || !scJob.device_id) return;
+  try {
+    const res = await apiAction({ action: "exec_tool", device_id: scJob.device_id, tool: "shell_bg_logs", args: { job_id: scJob.job_id } });
+    const job = (res.data && res.data.job) || res.job || res.data || res;
+    if (!job) return;
+    const badge = document.getElementById("scStatusBadge");
+    const meta = document.getElementById("scMeta");
+    const out = document.getElementById("serverConsoleOut");
+    if (badge) {
+      badge.textContent = job.running ? "RUNNING" : ("EXITED (" + (job.returncode ?? 0) + ")");
+      badge.className = "badge " + (job.running ? "active" : ((job.returncode ?? 0) === 0 ? "complete" : "error"));
+    }
+    if (meta) meta.textContent = "PID " + (job.pid || "?") + " · " + (job.cwd || "~") + " · " + scJob.device_id;
+    if (out) {
+      const txt = job.output || "(no output yet — server running in background)";
+      if (out.textContent !== txt) {
+        out.textContent = txt;
+        out.scrollTop = out.scrollHeight;
+      }
+    }
+    if (!job.running) stopServerConsolePoll();
+  } catch (e) {
+    // ignore transient poll errors
+  }
+}
+
+function openServerConsole(devId, jobInfo) {
+  scJob = { device_id: devId, job_id: jobInfo.job_id, command: jobInfo.command };
+  const card = document.getElementById("serverConsoleCard");
+  const title = document.getElementById("scTitle");
+  const meta = document.getElementById("scMeta");
+  const out = document.getElementById("serverConsoleOut");
+  if (card) card.style.display = "block";
+  if (title) title.textContent = (jobInfo.command || "Server Job").slice(0, 72);
+  if (meta) meta.textContent = "PID " + (jobInfo.pid || "?") + " · " + (jobInfo.cwd || "~") + " · " + devId;
+  if (out) out.textContent = "Streaming live output for job " + jobInfo.job_id + "...";
+  stopServerConsolePoll();
+  pollServerConsole();
+  scTimer = setInterval(() => { if (!document.hidden) pollServerConsole(); }, 1500);
+}
+
 async function runShellCommand(cmdOverride, isBg = false) {
   const input = document.getElementById("termInput");
-  const cmd = (cmdOverride ?? (input ? input.value : "")).trim();
+  let cmd = (cmdOverride ?? (input ? input.value : "")).trim();
   if (!cmd) return;
   if (!cmdOverride && input) input.value = "";
+
+  let runAsBg = Boolean(isBg || termBgMode);
+  if (/^bg\s+/i.test(cmd)) { runAsBg = true; cmd = cmd.replace(/^bg\s+/i, "").trim(); }
+  else if (/\s+&$/.test(cmd) && !/\s+&&$/.test(cmd)) { runAsBg = true; cmd = cmd.replace(/\s+&$/, "").trim(); }
+
+  const rerunBar = document.getElementById("rerunBgBar");
+  if (rerunBar) rerunBar.style.display = "none";
 
   const tab = getActiveTerm();
   tab.history.unshift(cmd);
   if (tab.history.length > 60) tab.history.pop();
   tab.histIdx = -1;
-  tab.lines.push("\\x1b[1;36m" + (tab.cwd || "~") + " $ " + cmd + "\\x1b[0m");
+  tab.lines.push("\\x1b[1;36m" + (tab.cwd || "~") + " $ " + cmd + (runAsBg ? " [BG]" : "") + "\\x1b[0m");
   renderTermCanvas();
 
   if (cmd.startsWith("cd ")) {
@@ -1644,18 +1982,34 @@ async function runShellCommand(cmdOverride, isBg = false) {
     return;
   }
 
+  lastFgCmd = cmd;
   const timeout = Number(document.getElementById("termTimeoutSelect")?.value || 60);
   for (const dev of targets) {
     try {
-      if (isBg) {
+      if (runAsBg) {
         const res = await apiAction({ action: "exec_tool", device_id: dev, tool: "shell_bg", args: { command: cmd, cwd: tab.cwd || "~" } });
-        tab.lines.push("[" + dev + "] BG job started: " + JSON.stringify(res.data || res));
+        const jobInfo = res.data || res;
+        tab.lines.push("[" + dev + "] Background Server started (job_id=" + (jobInfo.job_id || "?") + ", pid=" + (jobInfo.pid || "?") + ")");
+        if (jobInfo.job_id) openServerConsole(dev, jobInfo);
       } else {
         const res = await apiAction({ action: "shell_exec", device_id: dev, command: cmd, cwd: tab.cwd || "~", timeout });
         const d = res.data || res;
+        if (d.cwd) { tab.cwd = d.cwd; updateTermPromptUi(); }
         if (d.stdout) tab.lines.push("[" + dev + "]\\n" + d.stdout);
         if (d.stderr) tab.lines.push("\\x1b[31m[" + dev + " stderr] " + d.stderr + "\\x1b[0m");
-        if (!d.stdout && !d.stderr) tab.lines.push("[" + dev + "] (exit " + (d.exit_code ?? 0) + ")");
+        const rc = d.returncode ?? d.exit_code ?? 0;
+        if (!d.stdout && !d.stderr) {
+          tab.lines.push("[" + dev + "] (completed exit " + rc + (d.duration_ms != null ? " in " + d.duration_ms + "ms" : "") + " — no stdout/stderr)");
+          if (rerunBar) {
+            rerunBar.style.display = "flex";
+            const hint = document.getElementById("rerunBgHint");
+            if (hint) hint.textContent = d.timed_out ? "Command timed out in foreground — launch as persistent Background Server?" : "No foreground output (exit " + rc + "). Need it running as a Background Server?";
+          }
+        } else if (d.timed_out && rerunBar) {
+          rerunBar.style.display = "flex";
+          const hint = document.getElementById("rerunBgHint");
+          if (hint) hint.textContent = "Command timed out in foreground — launch as persistent Background Server?";
+        }
       }
     } catch (err) {
       tab.lines.push("\\x1b[31m[" + dev + "] Error: " + err.message + "\\x1b[0m");
@@ -1713,7 +2067,7 @@ function renderBreadcrumbs() {
   if (!el) return;
   const parts = currentSubdir ? currentSubdir.split("/").filter(Boolean) : [];
   let acc = "";
-  let html = '<button class="crumb" data-crumb="">🏠 Root</button>';
+  let html = '<button class="crumb" data-crumb="">' + svgIcon("home", "ico-sm") + ' Root</button>';
   for (const p of parts) {
     acc = acc ? acc + "/" + p : p;
     html += '<span>/</span><button class="crumb" data-crumb="' + esc(acc) + '">' + esc(p) + '</button>';
@@ -1760,7 +2114,7 @@ function renderFileItems(items) {
   const wrapClass = currentFileView === "grid" ? "file-grid" : "task-list";
   const itemClass = currentFileView === "grid" ? "file-card" : "file-item";
   box.innerHTML = '<div class="' + wrapClass + '">' + filtered.map(it => {
-    const icon = it.is_dir ? "📁" : "📄";
+    const icon = it.is_dir ? svgIcon("folder", "ico-sm") : svgIcon("file", "ico-sm");
     const meta = it.is_dir ? "Folder" : fmtBytes(it.size);
     const p = it.rel_path || it.path || it.name;
     return '<div class="' + itemClass + '">' +
@@ -1844,7 +2198,7 @@ async function loadSchedules() {
       '<div class="wifi-card">' +
         '<div style="min-width:0;flex:1;"><div style="font-weight:700;font-size:0.82rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(j.url) + '</div>' +
         '<div class="mono" style="font-size:0.72rem;color:var(--muted);">' + esc(j.run_at || j.when || "") + ' · ' + esc(j.job_id) + '</div></div>' +
-        '<button class="btn sm danger" data-del-sched="' + esc(j.job_id) + '">🗑</button>' +
+        '<button class="btn sm danger" data-del-sched="' + esc(j.job_id) + '">' + svgIcon("trash", "ico-sm") + '</button>' +
       '</div>'
     ).join("");
   } catch (err) { el.innerHTML = '<div class="out-box">Error: ' + esc(err.message) + '</div>'; }
@@ -1873,7 +2227,7 @@ function renderFleetMatrix(devices) {
   const sorted = sortDevicesDeterministic(devices);
   tbody.innerHTML = sorted.map(d => {
     const isPinned = (prefs.pinned || []).includes(d.device_id);
-    return '<tr><td><button class="btn sm" data-pin-dev="' + esc(d.device_id) + '">' + (isPinned ? "★" : "☆") + '</button></td>' +
+    return '<tr><td><button class="btn sm" data-pin-dev="' + esc(d.device_id) + '">' + svgIcon(isPinned ? "star" : "starOff", "ico-sm") + '</button></td>' +
       '<td><b>' + esc(d.name) + '</b> <span class="mono" style="color:var(--muted);">(' + esc(d.device_id) + ')</span></td>' +
       '<td>' + (d.online ? '<span class="badge active">Online</span>' : '<span class="badge error">Offline</span>') + '</td>' +
       '<td class="num">' + fmtBytes(d.download_speed) + '/s</td>' +
@@ -1913,7 +2267,7 @@ document.getElementById("fleetMatrixBody")?.addEventListener("click", (e) => {
     "Battery & GPS Locate", "WakeLock Control", "Clipboard Get & Push", "SSH Daemon Control", "Live Service Logs",
     "Process Monitor", "Remote Agent Self-Update", "Download Scheduler", "Global Aria2 Limits", "Hub SQLite Audit Log"
   ];
-  box.innerHTML = tags.map(t => '<span class="chip">✓ ' + esc(t) + '</span>').join("");
+  box.innerHTML = tags.map(t => '<span class="chip">' + svgIcon("check", "ico-sm") + ' ' + esc(t) + '</span>').join("");
 })();
 
 /* =========================================================
@@ -2034,8 +2388,41 @@ document.getElementById("taskSearchInput")?.addEventListener("input", renderTask
 document.getElementById("taskSortSelect")?.addEventListener("change", renderTasks);
 document.getElementById("toggleTaskViewBtn")?.addEventListener("click", (e) => {
   taskViewMode = taskViewMode === "cards" ? "table" : "cards";
-  e.target.textContent = taskViewMode === "cards" ? "⊞ Table" : "🗂 Cards";
+  e.currentTarget.innerHTML = taskViewMode === "cards" ? svgIcon("grid", "ico-sm") + " Table" : svgIcon("list", "ico-sm") + " Cards";
   renderTasks();
+});
+document.getElementById("openActiveFocusBtn")?.addEventListener("click", () => switchView("active"));
+document.getElementById("afBackDownloadsBtn")?.addEventListener("click", () => switchView("downloads"));
+document.getElementById("afRefreshPartsBtn")?.addEventListener("click", async () => {
+  const act = getScopedTasks().filter(x => x.task.status === "active");
+  if (!act.length) return toast("No active downloads");
+  toast("Fetching parts & servers for " + act.length + " active download(s)...");
+  for (const { device, task } of act) {
+    try {
+      const res = await apiAction({ action: "exec_tool", device_id: device.device_id, tool: "aria2_info", args: { gid: task.gid } });
+      activePartsCache[device.device_id + ":" + task.gid] = res.data || res;
+    } catch {}
+  }
+  render(false);
+});
+document.getElementById("activeFocusList")?.addEventListener("click", async (e) => {
+  const partsBtn = e.target.closest("[data-af-parts]");
+  if (partsBtn) {
+    const [dev, gid] = (partsBtn.dataset.afParts || "").split(":");
+    if (dev && gid) {
+      partsBtn.textContent = "Loading...";
+      try {
+        const res = await apiAction({ action: "exec_tool", device_id: dev, tool: "aria2_info", args: { gid } });
+        activePartsCache[dev + ":" + gid] = res.data || res;
+        render(false);
+      } catch (err) { toast(err.message); }
+    }
+    return;
+  }
+  const insp = e.target.closest("[data-inspect-gid]");
+  if (insp) { openTaskInspector(insp.dataset.inspectDev, insp.dataset.inspectGid); return; }
+  const btn = e.target.closest("[data-op]");
+  if (btn) handleTaskOp(btn.dataset.op, btn.dataset.dev, btn.dataset.gid, btn.dataset.name);
 });
 document.getElementById("selectAllTasksBtn")?.addEventListener("click", () => {
   const all = getScopedTasks();
@@ -2060,7 +2447,30 @@ document.getElementById("batchStopBtn")?.addEventListener("click", async () => {
 document.getElementById("newTermTabBtn")?.addEventListener("click", createTermTab);
 document.getElementById("runShellBtn")?.addEventListener("click", () => runShellCommand(null, false));
 document.getElementById("runShellBgBtn")?.addEventListener("click", () => runShellCommand(null, true));
-document.getElementById("termBroadcastBtn")?.addEventListener("click", (e) => { termBroadcast = !termBroadcast; e.target.textContent = termBroadcast ? "📡 All: ON" : "📡 All: OFF"; });
+document.getElementById("termBgModeBtn")?.addEventListener("click", (e) => {
+  termBgMode = !termBgMode;
+  e.currentTarget.innerHTML = svgIcon("server", "ico-sm") + (termBgMode ? " Server Mode: ON" : " Server Mode: OFF");
+  e.currentTarget.classList.toggle("primary", termBgMode);
+});
+document.getElementById("rerunBgBtn")?.addEventListener("click", () => {
+  if (lastFgCmd) runShellCommand(lastFgCmd, true);
+});
+document.getElementById("scRefreshBtn")?.addEventListener("click", pollServerConsole);
+document.getElementById("scStopBtn")?.addEventListener("click", async () => {
+  if (!scJob) return;
+  try {
+    await apiAction({ action: "exec_tool", device_id: scJob.device_id, tool: "shell_bg_kill", args: { job_id: scJob.job_id } });
+    toast("Stopped server job " + scJob.job_id);
+    pollServerConsole();
+  } catch (err) { toast(err.message); }
+});
+document.getElementById("scCloseBtn")?.addEventListener("click", () => {
+  stopServerConsolePoll();
+  scJob = null;
+  const card = document.getElementById("serverConsoleCard");
+  if (card) card.style.display = "none";
+});
+document.getElementById("termBroadcastBtn")?.addEventListener("click", (e) => { termBroadcast = !termBroadcast; e.currentTarget.innerHTML = svgIcon("wifi", "ico-sm") + (termBroadcast ? " All: ON" : " All: OFF"); });
 document.getElementById("termWrapBtn")?.addEventListener("click", () => { termWrap = !termWrap; renderTermCanvas(); });
 document.getElementById("termFontUpBtn")?.addEventListener("click", () => { termFontSize = Math.min(20, termFontSize + 1); renderTermCanvas(); });
 document.getElementById("termFontDownBtn")?.addEventListener("click", () => { termFontSize = Math.max(10, termFontSize - 1); renderTermCanvas(); });
@@ -2110,7 +2520,7 @@ document.getElementById("fileDeepSearchBtn")?.addEventListener("click", () => {
 });
 document.getElementById("filesViewModeBtn")?.addEventListener("click", (e) => {
   currentFileView = currentFileView === "list" ? "grid" : "list";
-  e.target.textContent = currentFileView === "list" ? "⊞ Grid" : "☰ List";
+  e.currentTarget.innerHTML = currentFileView === "list" ? svgIcon("grid", "ico-sm") + " Grid" : svgIcon("list", "ico-sm") + " List";
   renderFileItems(lastFileItems);
 });
 document.getElementById("fileSearchInput")?.addEventListener("input", () => renderFileItems(lastFileItems));
