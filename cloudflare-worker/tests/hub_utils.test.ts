@@ -268,3 +268,60 @@ test("formatSysInfo renders error cleanly when tool returns ok=false", () => {
   assert.match(out, /RMX3511/);
   assert.match(out, /offline/);
 });
+
+test("rebuilt Live View UI has valid inline JS, fonts, motion modes, responsive nav, and Windows-style CLI", () => {
+  const html = renderLiveViewHtml({ token: "tok123", initialDevice: "phone-1", initialGid: "g1" });
+
+  // Extract inline <script> and verify it parses with zero syntax errors
+  const match = html.match(/<script>([\s\S]*)<\/script>/);
+  assert.ok(match && match[1], "Expected inline <script> block");
+  assert.doesNotThrow(() => new Function(match[1]));
+
+  // Fonts & Animation Optimization
+  assert.match(html, /Plus Jakarta Sans/);
+  assert.match(html, /JetBrains Mono/);
+  assert.match(html, /cycleMotionMode/);
+  assert.match(html, /prefers-reduced-motion/);
+
+  // Responsive navigation (desktop sidebar, tablet nav, mobile bottom nav)
+  assert.match(html, /class="sidebar"/);
+  assert.match(html, /class="tablet-nav"/);
+  assert.match(html, /class="bottom-nav"/);
+
+  // Windows Terminal-style multi-tab CLI + ANSI + autocomplete + cwd + Command Palette
+  assert.match(html, /wt-window/);
+  assert.match(html, /createTermTab/);
+  assert.match(html, /ansiToHtml/);
+  assert.match(html, /getAutocompleteMatch/);
+  assert.match(html, /openCmdPalette/);
+  assert.match(html, /cwd: tab\.cwd \|\| "~"/);
+
+  // Execute extracted helper functions (esc, ansiToHtml, fmtBytes, fmtEta) in Node to verify runtime behavior
+  const scriptBody = match[1];
+  const ansiStart = scriptBody.indexOf("function ansiToHtml(");
+  const ansiEnd = scriptBody.indexOf("\nfunction renderTermTabs()");
+  const helperSlice = scriptBody.slice(0, scriptBody.indexOf("/* Navigation */")) +
+    "\n" + scriptBody.slice(ansiStart, ansiEnd);
+  const fnRunner = new Function(
+    "localStorage",
+    "document",
+    helperSlice + "\nreturn { esc, ansiToHtml, fmtBytes, fmtEta };"
+  );
+  const helpers = fnRunner(
+    { getItem: () => null, setItem: () => {} },
+    { documentElement: { setAttribute: () => {} }, getElementById: () => null }
+  );
+  assert.equal(helpers.esc('<img src=x onerror="1">'), "&lt;img src=x onerror=&quot;1&quot;&gt;");
+  assert.equal(helpers.ansiToHtml("\x1b[1;32mOK\x1b[0m <tag>"), '<span class="a-b a-32">OK</span> &lt;tag&gt;');
+  assert.equal(helpers.fmtBytes(1536), "1.50 KB");
+  assert.equal(helpers.fmtEta(125), "2m 05s");
+
+  // Storage Explorer folder navigation
+  assert.match(html, /renderBreadcrumbs/);
+  assert.match(html, /currentSubdir/);
+
+  // No unsafe inline onclick string-interpolation for dynamic filenames/GIDs
+  assert.doesNotMatch(html, /onclick="taskOp\(/);
+  assert.doesNotMatch(html, /onclick="hashFile\(/);
+});
+
