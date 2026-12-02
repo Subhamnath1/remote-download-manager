@@ -25,7 +25,7 @@ else
     printf "\n# Allow Termux:Boot and Termux:API JobScheduler to revive background service\nallow-external-apps = true\n" >> "$PROPS_FILE"
 fi
 if command -v termux-reload-settings >/dev/null 2>&1; then
-    timeout 4 termux-reload-settings >/dev/null 2>&1 || true
+    timeout 12 termux-reload-settings >/dev/null 2>&1 || true
 fi
 
 echo "[2/6] Installing Termux:Boot auto-start script..."
@@ -65,14 +65,14 @@ fi
 echo "[5/6] Registering Android JobScheduler 15-min recovery watchdog (Termux:API)..."
 JOB_OK=0
 if command -v termux-job-scheduler >/dev/null 2>&1; then
-    if timeout 5 termux-job-scheduler \
+    if timeout 12 termux-job-scheduler \
         -s "$PROJECT_DIR/scripts/ensure_running.sh" \
         --period-ms 900000 \
         --persisted true \
         --network any \
         --job-id 7701; then
         JOB_OK=1
-        timeout 4 termux-job-scheduler -p 2>/dev/null || true
+        timeout 12 termux-job-scheduler -p 2>/dev/null || true
     else
         echo "  WARNING: termux-job-scheduler failed/timed out."
         echo "  Open the Termux:API app once, grant permissions, and re-run ./scripts/install_24x7.sh."

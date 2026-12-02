@@ -101,7 +101,7 @@ stop_pid_file "$ARIA2_PID_FILE" "aria2c" "aria2c"
 rm -rf "$PID_DIR/ensure.lock" 2>/dev/null || true
 
 if command -v termux-wake-unlock >/dev/null 2>&1; then
-    timeout 4 termux-wake-unlock || true
+    timeout 12 termux-wake-unlock || true
 fi
 
 echo "All services stopped."

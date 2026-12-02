@@ -229,3 +229,24 @@ async def test_run_shell_persists_cwd_redacts_secrets_and_times_out(tmp_path: Pa
     assert res3["timed_out"] is True
     assert res3["returncode"] == 124
 
+    # ANSI color codes are stripped
+    res4 = await tools.run_shell(r"printf '\033[32mgreen_ok\033[0m\n'", timeout=5.0)
+    assert res4["ok"] is True
+    assert res4["stdout"] == "green_ok"
+
+    # Background shell job lifecycle (start -> list -> get -> kill)
+    bg = await tools.start_shell_job("echo bg_started && sleep 10")
+    assert bg["ok"] is True
+    jid = bg["job_id"]
+    jobs = tools.list_shell_jobs()
+    assert any(j["job_id"] == jid for j in jobs["jobs"])
+    killed = await tools.kill_shell_job(jid)
+    assert killed["ok"] is True
+    info = tools.get_shell_job(jid)
+    assert info["ok"] is True
+    assert info["job"]["running"] is False
+
+    # Reset cwd
+    reset_res = tools.reset_shell_cwd()
+    assert reset_res["ok"] is True
+

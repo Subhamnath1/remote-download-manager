@@ -398,15 +398,16 @@ export class DeviceHub extends DurableObject<Env> {
         if (!command) {
           return Response.json({ ok: false, error: "command required" }, { status: 400 });
         }
+        const tSec = Math.max(5, Math.min(300, Number(body.timeout ?? 45)));
         const data = await this.runTool(
           deviceId,
           "shell_exec",
           {
             command,
             ...(body.cwd ? { cwd: body.cwd } : {}),
-            timeout: Number(body.timeout ?? 45),
+            timeout: tSec,
           },
-          50000,
+          Math.min(310000, (tSec + 10) * 1000),
         );
         return Response.json({ ok: Boolean(data.ok), data, error: data.error });
       }
@@ -1020,7 +1021,7 @@ export class DeviceHub extends DurableObject<Env> {
           "<b>Downloads:</b> /menu, /devices, /status, /list, /add <code>url | name</code>, /pauseall, /resumeall, /clean, /history, /limit <code>gid 2M</code>, /speedlimit <code>5M</code>, /maxdl <code>3</code>, /top <code>gid</code>, /mirror <code>gid url</code>, /info <code>gid</code>, /savesession\n\n" +
           "<b>Wi-Fi &amp; Network:</b> /wifi, /wifiscan, /wificonnect <code>ssid [pw]</code>, /wifion, /wifioff, /speedtest, /ping <code>[host]</code>, /ip, /dns <code>domain</code>, /probe <code>url</code>, /netstats\n\n" +
           "<b>Storage Sorter:</b> /storage, /files <code>[size|date|name]</code>, /largest, /oldfiles <code>[days]</code>, /orphans, /find <code>query</code>, /del <code>file</code>, /rename <code>old | new</code>, /mkdir <code>dir</code>, /move <code>file | dir</code>, /hash <code>file</code>\n\n" +
-          "<b>Device &amp; Power:</b> /sysinfo, /battery, /screenshot, /sh <code>cmd</code>, /clipget, /clipset <code>text</code>, /wakelock <code>on|off</code>, /locate, /procs, /logs <code>[bot|aria2|supervisor]</code>, /ssh <code>start|stop|status</code>, /update <code>[device_id|all]</code>\n\n" +
+          "<b>Device &amp; Power:</b> /sysinfo, /battery, /screenshot, /sh <code>[@dev] [-t 120] cmd</code>, /sh_all <code>cmd</code>, /sh_bg <code>cmd</code>, /sh_jobs, /sh_kill <code>id</code>, /sh_reset, /getfile <code>path</code>, /clipget, /clipset <code>text</code>, /wakelock <code>on|off</code>, /locate, /procs, /logs <code>[bot|aria2|supervisor]</code>, /ssh <code>start|stop|status</code>, /update <code>[device_id|all]</code>\n\n" +
           "<b>Scheduler &amp; Admin:</b> /schedule <code>23:30 url</code>, /schedules, /unschedule <code>id</code>, /audit, /setcommands, /cancel_prompt",
       );
       return;
@@ -1615,16 +1616,131 @@ export class DeviceHub extends DurableObject<Env> {
     }
 
     if (cmd === "/sh" || cmd === "/cmd" || cmd === "/termux") {
-      if (!argText.trim()) {
+      let rest = argText.trim();
+      if (!rest) {
         this.setPendingAction(userId, "shell_cmd", devId);
         await this.telegram.sendMessage(
           msg.chat.id,
           `💻 Send the Termux shell command to run on 📱 <code>${escapeHtml(devId)}</code>\n` +
-            `Example: <code>pgrep -af aria2c</code> or <code>df -h</code>\nSend /cancel_prompt to abort.`,
+            `• Supports <code>@device_id</code> and <code>-t 120</code> timeout\n` +
+            `• Long tasks: <code>/sh_bg &lt;cmd&gt;</code> | Jobs: <code>/sh_jobs</code> | Pull file: <code>/getfile &lt;path&gt;</code>\n` +
+            `Send /cancel_prompt to abort.`,
         );
         return;
       }
-      await this.executeShellCommand(msg.chat.id, devId, argText.trim());
+      let targetDevId = devId;
+      if (rest.startsWith("@")) {
+        const sp = rest.split(/\s+/, 2);
+        const maybeDev = sp[0].slice(1).trim();
+        if (maybeDev && online.some((d) => d.device_id === maybeDev)) {
+          targetDevId = maybeDev;
+          rest = rest.slice(sp[0].length).trim();
+        }
+      }
+      let timeoutSec = 45;
+      const tMatch = rest.match(/^(?:-t|--timeout)\s+(\d+)\s+([\s\S]+)$/);
+      if (tMatch) {
+        timeoutSec = Math.max(5, Math.min(300, Number(tMatch[1]) || 45));
+        rest = tMatch[2].trim();
+      }
+      if (!rest) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/sh [@device] [-t 120] &lt;command&gt;</code>");
+        return;
+      }
+      await this.executeShellCommand(msg.chat.id, targetDevId, rest, timeoutSec);
+      return;
+    }
+
+    if (cmd === "/sh_all") {
+      const command = argText.trim();
+      if (!command) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/sh_all &lt;command&gt;</code>");
+        return;
+      }
+      await Promise.allSettled(online.map((d) => this.executeShellCommand(msg.chat.id, d.device_id, command, 45)));
+      return;
+    }
+
+    if (cmd === "/sh_bg") {
+      const command = argText.trim();
+      if (!command) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/sh_bg &lt;long command&gt;</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "shell_bg", { command });
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        d.ok
+          ? `⚡ Started background job <code>${escapeHtml(String(d.job_id))}</code> on 📱 <code>${escapeHtml(devId)}</code> (PID <code>${d.pid}</code>).\nCheck output: <code>/sh_jobs ${escapeHtml(String(d.job_id))}</code>`
+          : `❌ ${escapeHtml(String(d.error))}`,
+      );
+      return;
+    }
+
+    if (cmd === "/sh_jobs") {
+      const jobId = argText.trim();
+      if (jobId) {
+        const d = await this.runTool(devId, "shell_job", { job_id: jobId });
+        if (!d.ok || !d.job) {
+          await this.telegram.sendMessage(msg.chat.id, `❌ ${escapeHtml(String(d.error || "Not found"))}`);
+          return;
+        }
+        const job = d.job as Record<string, unknown>;
+        const stateBadge = job.running ? "🟢 Running" : `⏹ Exited (${job.returncode})`;
+        const out = String(job.output || "(no output yet)");
+        await this.telegram.sendMessage(
+          msg.chat.id,
+          `🧵 <b>Job <code>${escapeHtml(String(job.job_id))}</code></b> · ${stateBadge}\n<pre>${escapeHtml(out.slice(-3400))}</pre>`,
+        );
+        return;
+      }
+      const d = await this.runTool(devId, "shell_jobs");
+      const jobs = (d.jobs as Array<Record<string, unknown>>) ?? [];
+      if (jobs.length === 0) {
+        await this.telegram.sendMessage(msg.chat.id, "🧵 No background shell jobs.");
+        return;
+      }
+      const lines = [`🧵 <b>Shell Jobs</b> (📱 <code>${escapeHtml(devId)}</code>)`];
+      for (const j of jobs) {
+        const st = j.running ? "🟢" : j.returncode === 0 ? "✅" : "❌";
+        lines.push(`${st} <code>${escapeHtml(String(j.job_id))}</code> — <code>${escapeHtml(String(j.command).slice(0, 50))}</code> (/sh_jobs ${escapeHtml(String(j.job_id))})`);
+      }
+      await this.telegram.sendMessage(msg.chat.id, lines.join("\n"));
+      return;
+    }
+
+    if (cmd === "/sh_kill") {
+      const jobId = argText.trim();
+      if (!jobId) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/sh_kill &lt;job_id&gt;</code>");
+        return;
+      }
+      const d = await this.runTool(devId, "shell_kill", { job_id: jobId });
+      await this.telegram.sendMessage(msg.chat.id, d.ok ? `🛑 ${escapeHtml(String(d.message))}` : `❌ ${escapeHtml(String(d.error))}`);
+      return;
+    }
+
+    if (cmd === "/sh_reset") {
+      const d = await this.runTool(devId, "shell_reset");
+      await this.telegram.sendMessage(msg.chat.id, d.ok ? `📁 Reset shell directory to <code>${escapeHtml(String(d.cwd))}</code>.` : `❌ ${escapeHtml(String(d.error))}`);
+      return;
+    }
+
+    if (cmd === "/getfile") {
+      const filePath = argText.trim();
+      if (!filePath) {
+        await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/getfile &lt;path&gt;</code> (e.g. <code>/getfile logs/bot.log</code>)");
+        return;
+      }
+      const status = await this.telegram.sendMessage(msg.chat.id, `📤 Fetching <code>${escapeHtml(filePath)}</code> from 📱 <code>${escapeHtml(devId)}</code>...`);
+      const d = await this.runTool(devId, "get_file", { path: filePath, chat_id: msg.chat.id }, 50000);
+      if (d.ok) {
+        if (status) await this.telegram.editMessageText(msg.chat.id, status.message_id, `✅ Sent <code>${escapeHtml(String(d.filename))}</code> (${formatBytes(Number(d.size || 0))}).`);
+      } else {
+        const errTxt = `❌ ${escapeHtml(String(d.error || "Failed"))}`;
+        if (status) await this.telegram.editMessageText(msg.chat.id, status.message_id, errTxt);
+        else await this.telegram.sendMessage(msg.chat.id, errTxt);
+      }
       return;
     }
 
@@ -2229,12 +2345,18 @@ export class DeviceHub extends DurableObject<Env> {
     }
   }
 
-  private async executeShellCommand(chatId: number, deviceId: string, command: string): Promise<void> {
+  private async executeShellCommand(
+    chatId: number,
+    deviceId: string,
+    command: string,
+    timeoutSec = 45,
+  ): Promise<void> {
     const status = await this.telegram.sendMessage(
       chatId,
       `💻 Running on 📱 <code>${escapeHtml(deviceId)}</code>: <code>${escapeHtml(command.slice(0, 120))}</code>...`,
     );
-    const d = await this.runTool(deviceId, "shell_exec", { command, timeout: 45 }, 50000);
+    const rpcTimeout = Math.min(310000, (timeoutSec + 10) * 1000);
+    const d = await this.runTool(deviceId, "shell_exec", { command, timeout: timeoutSec }, rpcTimeout);
     const rc = d.returncode ?? (d.ok ? 0 : -1);
     const icon = d.ok ? "✅" : "❌";
     const cwd = escapeHtml(String(d.cwd || ""));

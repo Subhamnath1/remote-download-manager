@@ -12,7 +12,8 @@ import shutil
 import signal
 import socket
 import time
-from dataclasses import asdict, dataclass
+import uuid
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -20,6 +21,24 @@ from urllib.parse import urlparse
 import httpx
 
 from config.settings import Settings
+
+
+_ANSI_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
+
+
+@dataclass
+class _ShellJob:
+    """Tracks a background shell process launched from Telegram or Web UI."""
+
+    job_id: str
+    command: str
+    cwd: str
+    started_at: float
+    proc: asyncio.subprocess.Process
+    output_buf: bytearray = field(default_factory=bytearray)
+    finished_at: float | None = None
+    returncode: int | None = None
+    reader_tasks: list[asyncio.Task[None]] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +63,7 @@ class DeviceTools:
         self._root = settings.download_dir.resolve()
         home = Path.home()
         self._shell_cwd = home if home.is_dir() else self._root
+        self._shell_jobs: dict[str, _ShellJob] = {}
 
     def _safe_path(self, rel_path: str) -> Path:
         """Resolve a relative path strictly inside `download_dir`."""
@@ -88,7 +108,7 @@ class DeviceTools:
         system = platform.system().lower()
         termux_err = ""
         if shutil.which("termux-wifi-connectioninfo"):
-            rc, out, err = await self._run_proc("termux-wifi-connectioninfo", timeout=8.0)
+            rc, out, err = await self._run_proc("termux-wifi-connectioninfo", timeout=12.0)
             if rc == 0 and out:
                 try:
                     data = json.loads(out)
@@ -172,7 +192,7 @@ class DeviceTools:
         """Scan nearby Wi-Fi networks sorted by signal strength."""
         system = platform.system().lower()
         if shutil.which("termux-wifi-scaninfo"):
-            rc, out, err = await self._run_proc("termux-wifi-scaninfo", timeout=12.0)
+            rc, out, err = await self._run_proc("termux-wifi-scaninfo", timeout=15.0)
             if rc == 0 and out:
                 try:
                     raw = json.loads(out)
@@ -269,7 +289,7 @@ class DeviceTools:
     async def set_wifi_enabled(self, enabled: bool) -> dict[str, Any]:
         """Enable or disable Wi-Fi adapter where OS permits."""
         if shutil.which("termux-wifi-enable"):
-            rc, out, err = await self._run_proc("termux-wifi-enable", "true" if enabled else "false", timeout=6.0)
+            rc, out, err = await self._run_proc("termux-wifi-enable", "true" if enabled else "false", timeout=12.0)
             if rc == 0:
                 return {"ok": True, "enabled": enabled, "message": out or f"Wi-Fi {'enabled' if enabled else 'disabled'}"}
             return {"ok": False, "error": err or out}
@@ -716,7 +736,7 @@ class DeviceTools:
                 return sysfs_data
 
         if shutil.which("termux-battery-status"):
-            rc, out, err = await self._run_proc("termux-battery-status", timeout=10.0)
+            rc, out, err = await self._run_proc("termux-battery-status", timeout=12.0)
             if rc == 0 and out:
                 try:
                     data = json.loads(out)
@@ -733,7 +753,7 @@ class DeviceTools:
     async def get_clipboard(self) -> dict[str, Any]:
         """Read remote device clipboard via Termux:API."""
         if shutil.which("termux-clipboard-get"):
-            rc, out, err = await self._run_proc("termux-clipboard-get", timeout=5.0)
+            rc, out, err = await self._run_proc("termux-clipboard-get", timeout=12.0)
             return {"ok": rc == 0, "text": out[:3500], "error": err}
         return {"ok": False, "error": "termux-clipboard-get not available."}
 
@@ -748,7 +768,7 @@ class DeviceTools:
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                 )
-                _, err_b = await asyncio.wait_for(proc.communicate(input=text.encode("utf-8")), timeout=5.0)
+                _, err_b = await asyncio.wait_for(proc.communicate(input=text.encode("utf-8")), timeout=12.0)
                 return {"ok": proc.returncode == 0, "error": err_b.decode("utf-8", errors="replace")}
             except asyncio.TimeoutError:
                 if proc is not None:
@@ -767,22 +787,22 @@ class DeviceTools:
         cmd = "termux-wake-lock" if enabled else "termux-wake-unlock"
         if not shutil.which(cmd):
             return {"ok": False, "error": f"{cmd} not found."}
-        rc, out, err = await self._run_proc(cmd, timeout=5.0)
+        rc, out, err = await self._run_proc(cmd, timeout=12.0)
         return {"ok": rc == 0, "enabled": enabled, "message": out or err or cmd}
 
     async def locate_device(self) -> dict[str, Any]:
         """Vibrate and show a toast notification to help locate the secondary phone."""
         actions: list[str] = []
         if shutil.which("termux-vibrate"):
-            await self._run_proc("termux-vibrate", "-d", "1000", timeout=4.0)
+            await self._run_proc("termux-vibrate", "-d", "1000", timeout=12.0)
             actions.append("vibrated")
         if shutil.which("termux-toast"):
-            await self._run_proc("termux-toast", "Remote Download Manager Ping!", timeout=4.0)
+            await self._run_proc("termux-toast", "Remote Download Manager Ping!", timeout=12.0)
             actions.append("toast")
         if shutil.which("termux-torch"):
-            await self._run_proc("termux-torch", "on", timeout=3.0)
+            await self._run_proc("termux-torch", "on", timeout=10.0)
             await asyncio.sleep(0.7)
-            await self._run_proc("termux-torch", "off", timeout=3.0)
+            await self._run_proc("termux-torch", "off", timeout=10.0)
             actions.append("torch-flash")
         if not actions:
             return {"ok": False, "error": "No Termux:API alert utilities found."}
@@ -833,7 +853,7 @@ class DeviceTools:
         if not cmd_clean:
             return {"ok": False, "error": "Command cannot be empty."}
 
-        bounded_timeout = max(1.0, min(120.0, float(timeout or 30.0)))
+        bounded_timeout = max(1.0, min(300.0, float(timeout or 30.0)))
 
         if cwd:
             candidate = Path(os.path.expanduser(cwd)).resolve()
@@ -957,8 +977,8 @@ class DeviceTools:
                     work_dir = new_cwd
 
         max_chars = 10000
-        clean_out = self._redact_secrets(raw_out.rstrip("\r\n"))
-        clean_err = self._redact_secrets(raw_err.rstrip("\r\n"))
+        clean_out = self._redact_secrets(_ANSI_RE.sub("", raw_out).rstrip("\r\n"))
+        clean_err = self._redact_secrets(_ANSI_RE.sub("", raw_err).rstrip("\r\n"))
 
         if stdout_truncated or len(clean_out) > max_chars:
             clean_out = "... (output truncated) ...\n" + clean_out[-max_chars:]
@@ -980,6 +1000,138 @@ class DeviceTools:
         elif rc != 0:
             result["error"] = f"Exited with code {rc}"
         return result
+
+    def reset_shell_cwd(self) -> dict[str, Any]:
+        """Reset persistent shell working directory back to $HOME."""
+        home = Path.home()
+        self._shell_cwd = home if home.is_dir() else self._root
+        return {"ok": True, "cwd": str(self._shell_cwd)}
+
+    async def start_shell_job(self, command: str, cwd: str | None = None) -> dict[str, Any]:
+        """Launch a long-running background shell job and stream its output into a bounded buffer."""
+        cmd_clean = command.strip()
+        if not cmd_clean:
+            return {"ok": False, "error": "Command cannot be empty."}
+
+        work_dir = Path(os.path.expanduser(cwd)).resolve() if cwd else (self._shell_cwd if self._shell_cwd.is_dir() else self._root)
+        if not work_dir.is_dir():
+            return {"ok": False, "error": f"Working directory not found: {work_dir}"}
+
+        is_windows = platform.system().lower() == "windows"
+        if is_windows:
+            argv = ["powershell", "-NoProfile", "-Command", cmd_clean] if shutil.which("powershell") else ["cmd", "/c", cmd_clean]
+        else:
+            env_shell = os.environ.get("SHELL", "").strip()
+            shell_exe = env_shell if (env_shell and Path(env_shell).is_file() and os.access(env_shell, os.X_OK)) else (shutil.which("bash") or shutil.which("sh") or "/bin/sh")
+            argv = [shell_exe, "-c", cmd_clean]
+
+        env = os.environ.copy()
+        env.setdefault("PAGER", "cat")
+        env.setdefault("GIT_TERMINAL_PROMPT", "0")
+        env.setdefault("DEBIAN_FRONTEND", "noninteractive")
+
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
+                cwd=str(work_dir),
+                env=env,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                start_new_session=not is_windows,
+            )
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+
+        job_id = uuid.uuid4().hex[:8]
+        job = _ShellJob(
+            job_id=job_id,
+            command=cmd_clean,
+            cwd=str(work_dir),
+            started_at=time.time(),
+            proc=proc,
+        )
+
+        async def _pump() -> None:
+            max_buf = 65536
+            try:
+                while proc.stdout is not None:
+                    chunk = await proc.stdout.read(4096)
+                    if not chunk:
+                        break
+                    job.output_buf.extend(chunk)
+                    if len(job.output_buf) > max_buf:
+                        del job.output_buf[: len(job.output_buf) - max_buf]
+                rc = await proc.wait()
+                job.returncode = int(rc)
+            finally:
+                job.finished_at = time.time()
+
+        job.reader_tasks.append(asyncio.create_task(_pump()))
+        self._shell_jobs[job_id] = job
+        # Prune oldest finished jobs if > 10
+        finished = sorted([j for j in self._shell_jobs.values() if j.finished_at is not None], key=lambda j: j.finished_at or 0)
+        for old in finished[:-10]:
+            self._shell_jobs.pop(old.job_id, None)
+
+        return {"ok": True, "job_id": job_id, "command": cmd_clean, "cwd": str(work_dir), "pid": proc.pid}
+
+    def _serialize_job(self, job: _ShellJob) -> dict[str, Any]:
+        raw = job.output_buf.decode("utf-8", errors="replace")
+        clean = self._redact_secrets(_ANSI_RE.sub("", raw).rstrip("\r\n"))[-8000:]
+        running = job.finished_at is None and job.proc.returncode is None
+        return {
+            "job_id": job.job_id,
+            "command": job.command,
+            "cwd": job.cwd,
+            "pid": job.proc.pid,
+            "running": running,
+            "returncode": job.returncode,
+            "started_at": job.started_at,
+            "finished_at": job.finished_at,
+            "output": clean,
+        }
+
+    def list_shell_jobs(self) -> dict[str, Any]:
+        """List active and recent background shell jobs."""
+        jobs = sorted(self._shell_jobs.values(), key=lambda j: j.started_at, reverse=True)
+        return {"ok": True, "jobs": [self._serialize_job(j) for j in jobs[:12]]}
+
+    def get_shell_job(self, job_id: str) -> dict[str, Any]:
+        """Fetch live status and output tail for a background shell job."""
+        job = self._shell_jobs.get(job_id.strip())
+        if not job:
+            return {"ok": False, "error": f"Shell job '{job_id}' not found."}
+        return {"ok": True, "job": self._serialize_job(job)}
+
+    async def kill_shell_job(self, job_id: str) -> dict[str, Any]:
+        """Terminate a running background shell job."""
+        job = self._shell_jobs.get(job_id.strip())
+        if not job:
+            return {"ok": False, "error": f"Shell job '{job_id}' not found."}
+        if job.finished_at is not None:
+            return {"ok": True, "message": f"Job {job_id} already finished (rc={job.returncode})."}
+        if platform.system().lower() != "windows":
+            try:
+                os.killpg(job.proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                job.proc.kill()
+        else:
+            job.proc.kill()
+        await job.proc.wait()
+        job.returncode = int(job.proc.returncode or -9)
+        job.finished_at = time.time()
+        return {"ok": True, "job_id": job_id, "message": f"Killed job {job_id}."}
+
+    def resolve_any_file(self, path_str: str) -> Path:
+        """Resolve an absolute or cwd-relative file path for /getfile."""
+        raw = path_str.strip()
+        if not raw:
+            raise ValueError("File path cannot be empty.")
+        p = Path(os.path.expanduser(raw))
+        if not p.is_absolute():
+            p = self._shell_cwd / p
+        return p.resolve()
 
     async def control_ssh(self, action: str) -> dict[str, Any]:
         """Start, stop, or inspect Termux `sshd`."""

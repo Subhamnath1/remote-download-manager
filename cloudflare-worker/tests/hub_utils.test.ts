@@ -184,8 +184,12 @@ test("Live View URL button, /update command, and Live View HTML render cleanly",
   assert.match(html, /\/api\/live\/action/);
   assert.match(html, /self_update/);
   assert.match(html, /shell_exec/);
+  assert.match(html, /shell_bg/);
+  assert.match(html, /aria2_task_limit/);
   assert.match(html, /Remote Termux Shell/);
   assert.ok(BOT_COMMANDS.some((c) => c.command === "sh"));
+  assert.ok(BOT_COMMANDS.some((c) => c.command === "sh_bg"));
+  assert.ok(BOT_COMMANDS.some((c) => c.command === "getfile"));
 });
 
 function makeFakeSocket(opts: {

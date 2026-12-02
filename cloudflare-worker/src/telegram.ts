@@ -120,6 +120,23 @@ export class TelegramClient {
     });
   }
 
+  async sendDocumentBlob(
+    chatId: number,
+    file: Blob,
+    filename: string,
+    caption?: string,
+  ): Promise<{ ok: boolean; description?: string }> {
+    const form = new FormData();
+    form.append("chat_id", String(chatId));
+    form.append("document", file, filename);
+    if (caption) {
+      form.append("caption", caption.slice(0, 1000));
+    }
+    const resp = await fetch(`${this.baseUrl}/sendDocument`, { method: "POST", body: form });
+    const json = (await resp.json()) as { ok: boolean; description?: string };
+    return { ok: json.ok, description: json.description };
+  }
+
   async sendPhoto(
     chatId: number,
     photo: Blob,

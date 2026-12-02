@@ -45,9 +45,9 @@ pid_matches() {
 
 acquire_wakelock() {
     if command -v termux-wake-lock >/dev/null 2>&1; then
-        timeout 4 termux-wake-lock >/dev/null 2>&1 || {
+        timeout 12 termux-wake-lock >/dev/null 2>&1 || {
             sleep 1
-            timeout 4 termux-wake-lock >/dev/null 2>&1 || true
+            timeout 12 termux-wake-lock >/dev/null 2>&1 || true
         }
     fi
 }

@@ -69,6 +69,24 @@ export default {
       return Response.json(sent, { status: sent.ok ? 200 : 502 });
     }
 
+    if (url.pathname === "/api/device/upload-file" && request.method === "POST") {
+      const token = extractBearerOrQueryToken(request, url);
+      if (!env.DEVICE_AUTH_TOKEN || !constantTimeEqual(token, env.DEVICE_AUTH_TOKEN)) {
+        return new Response("Unauthorized device token", { status: 401 });
+      }
+      const form = await request.formData();
+      const file = form.get("file");
+      if (!(file instanceof Blob)) {
+        return Response.json({ ok: false, error: "Missing file field" }, { status: 400 });
+      }
+      const rawChat = String(form.get("chat_id") ?? "").trim();
+      const chatId = rawChat ? Number(rawChat) : Number(env.AUTHORIZED_USER_ID);
+      const caption = String(form.get("caption") ?? "");
+      const client = new TelegramClient(env.TELEGRAM_BOT_TOKEN);
+      const sent = await client.sendDocumentBlob(chatId, file, (file as File).name || "file.bin", caption || undefined);
+      return Response.json(sent, { status: sent.ok ? 200 : 502 });
+    }
+
     if (url.pathname === "/telegram/webhook" && request.method === "POST") {
       if (env.TELEGRAM_WEBHOOK_SECRET) {
         const headerSecret = request.headers.get("X-Telegram-Bot-Api-Secret-Token") ?? "";

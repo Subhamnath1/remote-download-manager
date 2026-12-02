@@ -14,9 +14,9 @@ fi
 export TMPDIR="${TMPDIR:-${PREFIX:-/tmp}/tmp}"
 
 if command -v termux-wake-lock >/dev/null 2>&1; then
-    timeout 4 termux-wake-lock || {
+    timeout 12 termux-wake-lock || {
         sleep 2
-        timeout 4 termux-wake-lock || true
+        timeout 12 termux-wake-lock || true
     }
 fi
 

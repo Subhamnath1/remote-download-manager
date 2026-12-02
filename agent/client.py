@@ -78,6 +78,13 @@ def build_photo_upload_url(base_ws_url: str) -> str:
     return urlunparse((scheme, parsed.netloc, "/api/device/upload-photo", "", "", ""))
 
 
+def build_file_upload_url(base_ws_url: str) -> str:
+    """Derive the HTTPS file-upload endpoint from `CLOUDFLARE_HUB_WS_URL`."""
+    parsed = urlparse(base_ws_url)
+    scheme = "https" if parsed.scheme == "wss" else "http"
+    return urlunparse((scheme, parsed.netloc, "/api/device/upload-file", "", "", ""))
+
+
 class DeviceAgent:
     """Persistent outbound WebSocket worker bridging local aria2c & OS tools to Cloudflare Hub."""
 
@@ -348,6 +355,15 @@ class DeviceAgent:
                 result={"ok": self._scheduler.delete_job(str(a.get("job_id", ""))), "job_id": str(a.get("job_id", ""))},
             ),
             "shell_exec": self._tool_shell_exec,
+            "shell_reset": lambda _: asyncio.sleep(0, result=self._tools.reset_shell_cwd()),
+            "shell_bg": lambda a: self._tools.start_shell_job(
+                str(a.get("command", "")),
+                cwd=str(a["cwd"]) if a.get("cwd") else None,
+            ),
+            "shell_jobs": lambda _: asyncio.sleep(0, result=self._tools.list_shell_jobs()),
+            "shell_job": lambda a: asyncio.sleep(0, result=self._tools.get_shell_job(str(a.get("job_id", "")))),
+            "shell_kill": lambda a: self._tools.kill_shell_job(str(a.get("job_id", ""))),
+            "get_file": self._tool_get_file,
             "self_update": self._tool_self_update,
         }
 
@@ -434,6 +450,37 @@ class DeviceAgent:
             cwd=str(args["cwd"]) if args.get("cwd") else None,
             timeout=float(args.get("timeout", 30.0)),
         )
+
+    async def _tool_get_file(self, args: dict[str, Any]) -> dict[str, Any]:
+        if not self._settings.cloudflare_hub_ws_url or not self._settings.device_auth_token:
+            return {"ok": False, "error": "Cloudflare upload URL not configured."}
+        try:
+            target = self._tools.resolve_any_file(str(args.get("path", "")))
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        if not target.exists() or not target.is_file():
+            return {"ok": False, "error": f"File not found: {target}"}
+        size = target.stat().st_size
+        if size > 20 * 1024 * 1024:
+            return {"ok": False, "error": f"File too large for Telegram relay ({size // (1024*1024)} MB > 20 MB limit)."}
+
+        upload_url = build_file_upload_url(self._settings.cloudflare_hub_ws_url)
+        chat_id = str(args.get("chat_id", ""))
+        caption = f"📄 {target.name} ({self._settings.device_id})"
+        try:
+            file_bytes = target.read_bytes()
+            async with httpx.AsyncClient(timeout=45.0) as client:
+                resp = await client.post(
+                    upload_url,
+                    headers={"Authorization": f"Bearer {self._settings.device_auth_token}"},
+                    data={"chat_id": chat_id, "caption": caption},
+                    files={"file": (target.name, file_bytes, "application/octet-stream")},
+                )
+            if resp.status_code >= 400:
+                return {"ok": False, "error": f"Upload failed HTTP {resp.status_code}: {resp.text[:200]}"}
+            return {"ok": True, "filename": target.name, "size": size}
+        except (httpx.HTTPError, OSError) as exc:
+            return {"ok": False, "error": f"Upload failed: {exc}"}
 
     async def _tool_self_update(self, args: dict[str, Any]) -> dict[str, Any]:
         if not (PROJECT_ROOT / ".git").exists():
