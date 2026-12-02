@@ -385,6 +385,12 @@ export class DeviceHub extends DurableObject<Env> {
       };
       const deviceId = String(body.device_id ?? "").trim();
       const action = String(body.action ?? "").trim();
+      if (action === "hub_audit") {
+        const rows = this.ctx.storage.sql
+          .exec("SELECT id, ts, action, detail FROM audit_log ORDER BY id DESC LIMIT 50")
+          .toArray();
+        return Response.json({ ok: true, data: { ok: true, logs: rows } });
+      }
       if (!deviceId) {
         return Response.json({ ok: false, error: "device_id required" }, { status: 400 });
       }
@@ -669,7 +675,7 @@ export class DeviceHub extends DurableObject<Env> {
       }
     }
     const rows = this.ctx.storage.sql
-      .exec("SELECT * FROM devices ORDER BY online DESC, last_seen DESC")
+      .exec("SELECT * FROM devices ORDER BY online DESC, name ASC, device_id ASC")
       .toArray();
     return rows.map((r) => {
       const id = String(r.device_id);

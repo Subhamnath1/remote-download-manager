@@ -1,4 +1,4 @@
-/** Self-contained, flagship Remote Control Center & Live View Web UI. */
+/** Complete RDM Nexus Mission Control Web UI (HTML + CSS + JS) with zero-shake fleet telemetry, 95+ UI upgrades, and 70+ feature upgrades. */
 
 export function renderLiveViewHtml(opts: {
   token: string;
@@ -11,1168 +11,820 @@ export function renderLiveViewHtml(opts: {
     gid: opts.initialGid ?? "",
   });
 
-  return `<!doctype html>
-<html lang="en" data-motion="auto">
+  return `<!DOCTYPE html>
+<html lang="en" data-theme="obsidian" data-density="comfortable" data-motion="fluid">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#070b14">
-<title>RDM Control Center</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#06090f" />
+<title>RDM Control Center · Nexus v4</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --bg: #070b14;
-    --bg-elev: #0c1220;
-    --surface: rgba(15, 23, 42, 0.78);
-    --surface-solid: #0f172a;
-    --surface-2: rgba(23, 33, 56, 0.75);
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --ui-scale: 1;
+    --t-fast: 120ms;
+    --t-med: 200ms;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+    --bg: #06090f;
+    --bg-grid: rgba(34, 211, 238, 0.035);
+    --bg-elev: #0b101b;
+    --surface: #101726;
+    --surface-2: #162033;
+    --surface-hover: #1b2840;
     --border: rgba(148, 163, 184, 0.14);
-    --border-strong: rgba(148, 163, 184, 0.24);
-    --text: #f8fafc;
-    --text-soft: #cbd5e1;
-    --muted: #94a3b8;
-    --accent: #38bdf8;
-    --accent-2: #6366f1;
-    --accent-glow: rgba(56, 189, 248, 0.28);
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #fb7185;
-    --btn: rgba(255, 255, 255, 0.055);
-    --btn-hover: rgba(255, 255, 255, 0.12);
-    --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    --radius: 16px;
-    --radius-sm: 10px;
-    --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
-    --t-fast: 160ms;
-    --t-med: 260ms;
-    --sidebar-w: 248px;
+    --border-strong: rgba(34, 211, 238, 0.38);
+
+    --text: #f1f5f9;
+    --text-2: #cbd5e1;
+    --muted: #64748b;
+
+    --accent: #22d3ee;
+    --accent-2: #3b82f6;
+    --accent-soft: rgba(34, 211, 238, 0.12);
+    --green: #10b981;
+    --green-soft: rgba(16, 185, 129, 0.14);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245, 158, 11, 0.14);
+    --red: #ef4444;
+    --red-soft: rgba(239, 68, 68, 0.14);
+    --purple: #a855f7;
+    --radius: 14px;
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
   }
 
-  /* Animation / Performance Optimization Modes */
-  html[data-motion="eco"] {
-    --t-fast: 0ms;
-    --t-med: 0ms;
+  [data-theme="emerald"] {
+    --bg: #040a07; --bg-elev: #08130d; --surface: #0d1d14; --surface-2: #12281c; --surface-hover: #173324;
+    --accent: #10b981; --accent-2: #06b6d4; --accent-soft: rgba(16, 185, 129, 0.14); --border-strong: rgba(16, 185, 129, 0.4);
   }
-  html[data-motion="eco"] *,
-  html[data-motion="eco"] *::before,
-  html[data-motion="eco"] *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-    backdrop-filter: none !important;
+  [data-theme="amber"] {
+    --bg: #0a0805; --bg-elev: #13100a; --surface: #1b160e; --surface-2: #241d12; --surface-hover: #2e2517;
+    --accent: #f59e0b; --accent-2: #f97316; --accent-soft: rgba(245, 158, 11, 0.14); --border-strong: rgba(245, 158, 11, 0.4);
+  }
+  [data-theme="violet"] {
+    --bg: #080610; --bg-elev: #100c1e; --surface: #17122b; --surface-2: #20193a; --surface-hover: #29204a;
+    --accent: #a855f7; --accent-2: #ec4899; --accent-soft: rgba(168, 85, 247, 0.14); --border-strong: rgba(168, 85, 247, 0.4);
+  }
+  [data-theme="oled"] {
+    --bg: #000000; --bg-elev: #050505; --surface: #0a0a0a; --surface-2: #121212; --surface-hover: #1a1a1a;
+    --border: rgba(255, 255, 255, 0.14);
+  }
+  [data-theme="arctic"] {
+    --bg: #f1f5f9; --bg-grid: rgba(15, 23, 42, 0.04); --bg-elev: #ffffff; --surface: #ffffff; --surface-2: #f8fafc; --surface-hover: #e2e8f0;
+    --border: rgba(15, 23, 42, 0.12); --border-strong: rgba(14, 165, 233, 0.45);
+    --text: #0f172a; --text-2: #334155; --muted: #64748b;
+    --accent: #0284c7; --accent-2: #2563eb; --accent-soft: rgba(2, 132, 199, 0.1);
+    --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  }
+
+  [data-density="compact"] { --radius: 10px; }
+  [data-density="compact"] .card, [data-density="compact"] .kpi, [data-density="compact"] .task { padding: 10px 12px; }
+  [data-density="ultra"] { --radius: 8px; }
+  [data-density="ultra"] .card, [data-density="ultra"] .kpi, [data-density="ultra"] .task { padding: 7px 10px; }
+
+  [data-motion="snappy"] { --t-fast: 60ms; --t-med: 100ms; }
+  [data-motion="reduced"], [data-motion="reduced"] * {
+    --t-fast: 0ms !important; --t-med: 0ms !important;
+    animation: none !important; transition: none !important;
   }
   @media (prefers-reduced-motion: reduce) {
-    html[data-motion="auto"] {
-      --t-fast: 0ms;
-      --t-med: 0ms;
-    }
-    html[data-motion="auto"] *,
-    html[data-motion="auto"] *::before,
-    html[data-motion="auto"] *::after {
-      animation-duration: 0.001ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.001ms !important;
-    }
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   }
 
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; padding: 0; max-width: 100%; overflow-x: hidden; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: calc(15px * var(--ui-scale)); }
   body {
     font-family: var(--font-sans);
-    background:
-      radial-gradient(80% 50% at 8% -10%, rgba(56, 189, 248, 0.14), transparent 60%),
-      radial-gradient(70% 45% at 96% 2%, rgba(99, 102, 241, 0.14), transparent 55%),
-      var(--bg);
+    background-color: var(--bg);
+    background-image: radial-gradient(var(--bg-grid) 1px, transparent 1px);
+    background-size: 22px 22px;
     color: var(--text);
     min-height: 100vh;
-    min-height: 100dvh;
-    line-height: 1.45;
+    overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
   }
+  code, pre, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .num { font-variant-numeric: tabular-nums; }
 
-  /* App Shell Layout */
-  .shell {
-    display: flex;
-    min-height: 100vh;
-    min-height: 100dvh;
-  }
-
-  /* Desktop Sidebar Rail */
+  /* App Shell */
+  .shell { display: grid; grid-template-columns: 244px 1fr; min-height: 100vh; }
   .sidebar {
-    display: none;
-    width: var(--sidebar-w);
-    flex: 0 0 var(--sidebar-w);
-    background: rgba(10, 15, 28, 0.88);
-    backdrop-filter: blur(18px);
-    border-right: 1px solid var(--border);
-    padding: 18px 14px;
-    flex-direction: column;
-    gap: 18px;
-    position: sticky;
-    top: 0;
-    height: 100vh;
+    position: sticky; top: 0; height: 100vh;
+    background: var(--bg-elev); border-right: 1px solid var(--border);
+    padding: 14px 12px; display: flex; flex-direction: column; gap: 10px; z-index: 30;
     overflow-y: auto;
   }
-  .sidebar-section-lbl {
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--muted);
-    padding: 0 8px 6px;
-  }
-  .side-nav { display: flex; flex-direction: column; gap: 4px; }
-  .side-btn {
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--muted);
-    border-radius: 11px;
-    padding: 10px 12px;
-    font-family: var(--font-sans);
-    font-size: 0.86rem;
-    font-weight: 600;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    transition: background var(--t-fast) ease, color var(--t-fast) ease, border-color var(--t-fast) ease, transform var(--t-fast) var(--ease-spring);
-  }
-  .side-btn:hover { background: var(--btn); color: var(--text); }
-  .side-btn.active {
-    background: linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(99, 102, 241, 0.18));
-    color: #fff;
-    border-color: rgba(56, 189, 248, 0.35);
-    box-shadow: 0 4px 18px rgba(14, 165, 233, 0.14);
-  }
-  .side-btn-left { display: flex; align-items: center; gap: 10px; }
-  .kbd {
-    font-family: var(--font-mono);
-    font-size: 0.66rem;
-    color: var(--muted);
-    background: rgba(255,255,255,0.06);
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    padding: 1px 5px;
-  }
-
-  .main-col {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    padding-bottom: calc(80px + env(safe-area-inset-bottom));
-  }
-
-  /* Topbar */
-  .topbar {
-    position: sticky;
-    top: 0;
-    z-index: 40;
-    background: rgba(7, 11, 20, 0.84);
-    backdrop-filter: blur(18px);
-    border-bottom: 1px solid var(--border);
-    padding: 10px 16px;
-  }
-  .topbar-inner {
-    max-width: 1400px;
-    margin: 0 auto;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
   .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-weight: 800;
-    font-size: 1rem;
-    letter-spacing: -0.02em;
-    min-width: 0;
+    display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+    border-radius: 12px; background: var(--surface); border: 1px solid var(--border);
   }
-  .brand-icon {
-    width: 32px;
-    height: 32px;
-    flex: 0 0 32px;
-    border-radius: 10px;
-    display: grid;
-    place-items: center;
-    background: linear-gradient(135deg, #0ea5e9, #6366f1);
-    font-size: 1rem;
-    box-shadow: 0 4px 18px rgba(14, 165, 233, 0.38);
+  .brand-logo {
+    width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    display: grid; place-items: center; font-weight: 800; color: #030712; font-size: 0.95rem;
   }
-  .brand-sub { font-size: 0.7rem; font-weight: 600; color: var(--muted); display: block; line-height: 1.1; }
-  .top-right { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; justify-content: flex-end; }
+  .brand-title { font-weight: 800; font-size: 0.92rem; letter-spacing: -0.02em; }
+  .brand-sub { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
 
-  .pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 0.74rem;
-    font-weight: 700;
-    padding: 5px 10px;
-    border-radius: 999px;
-    background: rgba(52, 211, 153, 0.12);
-    color: var(--green);
-    border: 1px solid rgba(52, 211, 153, 0.28);
-    white-space: nowrap;
+  .side-nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+  .nav-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    width: 100%; padding: 9px 11px; border-radius: 10px;
+    border: 1px solid transparent; background: transparent; color: var(--text-2);
+    font-family: var(--font-sans); font-size: 0.84rem; font-weight: 600;
+    cursor: pointer; text-align: left;
+    transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
   }
-  .pill.offline { background: rgba(251, 191, 36, 0.12); color: var(--amber); border-color: rgba(251, 191, 36, 0.28); }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
-  html[data-motion="ultra"] .pill:not(.offline) .dot,
-  html[data-motion="auto"] .pill:not(.offline) .dot {
-    animation: pulseDot 2s infinite;
+  .nav-item:hover { background: var(--surface); color: var(--text); }
+  .nav-item.active {
+    background: var(--accent-soft); border-color: var(--border-strong); color: var(--accent);
   }
-  @keyframes pulseDot {
-    0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: 0.5; transform: scale(0.82); }
+  .nav-badge {
+    font-size: 0.68rem; padding: 1px 7px; border-radius: 999px;
+    background: var(--surface-2); color: var(--muted); font-family: var(--font-mono);
+  }
+  .nav-item.active .nav-badge { background: var(--accent); color: #030712; font-weight: 700; }
+
+  .side-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+  .kbd {
+    font-family: var(--font-mono); font-size: 0.68rem; padding: 2px 6px;
+    border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
   }
 
-  .wrap {
-    width: 100%;
-    max-width: 1400px;
-    margin: 0 auto;
-    padding: 14px 16px;
+  /* Main Area */
+  .main { min-width: 0; display: flex; flex-direction: column; }
+  .topbar {
+    position: sticky; top: 0; z-index: 25;
+    background: rgba(6, 9, 15, 0.82); backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
   }
+  [data-theme="arctic"] .topbar { background: rgba(255, 255, 255, 0.86); }
+  .top-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .top-title { font-weight: 800; font-size: 0.96rem; white-space: nowrap; }
+  .top-sub {
+    font-size: 0.74rem; color: var(--accent); background: var(--accent-soft);
+    border: 1px solid var(--border-strong); padding: 3px 9px; border-radius: 999px;
+    max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .top-right { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 
-  /* Fleet Strip */
-  .fleet {
-    display: flex;
-    gap: 10px;
-    overflow-x: auto;
-    padding-bottom: 6px;
-    margin-bottom: 14px;
-    scrollbar-width: none;
-    scroll-snap-type: x proximity;
+  .conn-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border-radius: 999px; font-size: 0.74rem; font-weight: 700;
+    background: var(--green-soft); color: var(--green); border: 1px solid rgba(16, 185, 129, 0.32);
+    font-variant-numeric: tabular-nums;
   }
-  .fleet::-webkit-scrollbar { display: none; }
-  .dev-card {
-    min-width: 184px;
-    flex: 0 0 auto;
-    scroll-snap-align: start;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 11px 13px;
-    cursor: pointer;
-    text-align: left;
-    color: var(--text);
-    font-family: var(--font-sans);
-    transition: transform var(--t-fast) var(--ease-spring), border-color var(--t-fast) ease, background var(--t-fast) ease;
-  }
-  .dev-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
-  .dev-card.active {
-    border-color: var(--accent);
-    background: linear-gradient(145deg, rgba(56, 189, 248, 0.13), rgba(99, 102, 241, 0.1));
-    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.28), 0 8px 24px rgba(14, 165, 233, 0.12);
-  }
-  .dev-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; font-size: 0.84rem; }
-  .dev-card-sub { font-size: 0.72rem; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
-  .mini-bar { height: 4px; border-radius: 999px; background: rgba(255,255,255,0.08); margin-top: 8px; overflow: hidden; }
-  .mini-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); border-radius: 999px; transition: width var(--t-med) var(--ease-spring); }
+  .conn-pill.offline { background: var(--amber-soft); color: var(--amber); border-color: rgba(245, 158, 11, 0.32); }
+  .conn-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: pulseDot 2s infinite; }
+  @keyframes pulseDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
-  /* Tablet Nav */
-  .tablet-nav {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 6px;
-    background: var(--bg-elev);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 5px;
-    margin-bottom: 14px;
-  }
+  .content { padding: 16px 18px 88px; max-width: 1480px; width: 100%; margin: 0 auto; }
+
+  /* Tablet & Mobile Nav */
+  .tablet-nav { display: none; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 12px; scrollbar-width: none; }
+  .tablet-nav::-webkit-scrollbar { display: none; }
   .nav-btn {
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--muted);
-    border-radius: 10px;
-    padding: 9px 6px;
-    font-family: var(--font-sans);
-    font-size: 0.8rem;
-    font-weight: 700;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    transition: all var(--t-fast) var(--ease-spring);
+    flex: 0 0 auto; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text-2); font-family: var(--font-sans); font-size: 0.78rem; font-weight: 700; cursor: pointer;
   }
-  .nav-btn.active {
-    background: linear-gradient(135deg, rgba(14,165,233,0.22), rgba(99,102,241,0.22));
-    color: #fff;
-    border-color: rgba(56, 189, 248, 0.36);
+  .nav-btn.active { background: var(--accent-soft); border-color: var(--border-strong); color: var(--accent); }
+
+  .bottom-nav {
+    display: none; position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
+    background: var(--bg-elev); border-top: 1px solid var(--border);
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    grid-template-columns: repeat(5, 1fr); gap: 4px;
+  }
+  .bottom-nav .nav-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; font-size: 0.68rem; border: none; background: transparent; }
+
+  @media (max-width: 1040px) {
+    .shell { grid-template-columns: 1fr; }
+    .sidebar { display: none; }
+    .tablet-nav { display: flex; }
+  }
+  @media (max-width: 680px) {
+    .tablet-nav { display: none; }
+    .bottom-nav { display: grid; }
+    .content { padding: 12px 12px 86px; }
+    .topbar { padding: 10px 12px; }
   }
 
-  /* Mobile Bottom Nav */
-  .bottom-nav {
-    display: none;
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 50;
-    background: rgba(7, 11, 20, 0.92);
-    backdrop-filter: blur(20px);
-    border-top: 1px solid var(--border);
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-    grid-template-columns: repeat(4, 1fr);
-    gap: 4px;
+  /* ZERO-SHAKE FLEET STRIP */
+  .fleet {
+    display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 14px;
+    scrollbar-width: thin;
   }
-  .bnav-btn {
-    border: 0;
-    background: transparent;
-    color: var(--muted);
-    border-radius: 11px;
-    padding: 7px 4px;
+  .dev-card {
+    flex: 0 0 228px; width: 228px; min-width: 228px; max-width: 228px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 11px 13px; cursor: pointer; text-align: left; color: var(--text);
     font-family: var(--font-sans);
-    font-size: 0.68rem;
-    font-weight: 700;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 3px;
-    cursor: pointer;
-    transition: color var(--t-fast) ease, background var(--t-fast) ease;
+    transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+    contain: layout style;
   }
-  .bnav-btn .ico { font-size: 1.15rem; line-height: 1; }
-  .bnav-btn.active { color: var(--accent); background: rgba(56, 189, 248, 0.12); }
+  .dev-card:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+  .dev-card.active {
+    border-color: var(--accent); background: linear-gradient(145deg, var(--accent-soft), rgba(59, 130, 246, 0.08));
+    box-shadow: 0 0 0 1px var(--border-strong);
+  }
+  .dev-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 22px; }
+  .dc-title {
+    font-weight: 700; font-size: 0.84rem;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0;
+  }
+  .dc-right { font-size: 0.7rem; font-family: var(--font-mono); flex-shrink: 0; white-space: nowrap; }
+  .dev-card-sub {
+    font-size: 0.72rem; color: var(--muted); margin-top: 4px; height: 18px;
+    font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .mini-bar { height: 4px; border-radius: 999px; background: rgba(148,163,184,0.16); margin-top: 8px; overflow: hidden; }
+  .mini-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); border-radius: 999px; transition: width var(--t-med) var(--ease); }
 
   /* Views */
   .view { display: none; }
-  .view.active { display: block; animation: viewEnter var(--t-med) var(--ease-spring); }
-  @keyframes viewEnter {
-    from { opacity: 0; transform: translateY(6px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
+  .view.active { display: block; }
 
-  /* KPI Grid */
-  .kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
-  .kpi {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 14px 16px;
-    backdrop-filter: blur(12px);
-    min-width: 0;
-  }
-  .kpi-lbl { font-size: 0.7rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
-  .kpi-val { font-size: 1.38rem; font-weight: 800; margin-top: 4px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-  .kpi-sub { font-size: 0.74rem; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .spark { width: 100%; height: 42px; display: block; margin-top: 6px; }
-
-  /* Cards & Controls */
-  .card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 16px;
-    margin-bottom: 14px;
-    backdrop-filter: blur(14px);
-    min-width: 0;
-  }
-  .card-title {
-    font-size: 0.94rem;
-    font-weight: 700;
-    margin: 0 0 12px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-
-  .input-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  input[type="text"], input[type="url"], input[type="password"], textarea, select {
-    flex: 1;
-    min-width: 120px;
-    background: rgba(6, 10, 19, 0.88);
-    border: 1px solid var(--border);
-    color: var(--text);
-    border-radius: var(--radius-sm);
-    padding: 9px 12px;
-    font-size: 0.85rem;
-    outline: none;
-    font-family: var(--font-sans);
-    transition: border-color var(--t-fast) ease, box-shadow var(--t-fast) ease;
-  }
-  textarea { min-height: 90px; resize: vertical; }
-  input:focus, textarea:focus, select:focus {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
-  }
-
+  /* Buttons & Inputs */
   .btn {
-    border: 1px solid var(--border);
-    background: var(--btn);
-    color: var(--text);
-    border-radius: var(--radius-sm);
-    padding: 9px 13px;
-    font-family: var(--font-sans);
-    font-size: 0.81rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background var(--t-fast) ease, border-color var(--t-fast) ease, transform 90ms var(--ease-spring);
-    white-space: nowrap;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 7px 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text); font-family: var(--font-sans);
+    font-size: 0.78rem; font-weight: 700; cursor: pointer; white-space: nowrap;
+    transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
   }
-  .btn:hover { background: var(--btn-hover); border-color: var(--border-strong); }
-  .btn:active { transform: scale(0.97); }
-  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-  .btn.primary { background: linear-gradient(135deg, #0ea5e9, #6366f1); border: 0; color: #fff; box-shadow: 0 4px 14px rgba(14, 165, 233, 0.25); }
+  .btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+  .btn.sm { padding: 5px 9px; font-size: 0.73rem; border-radius: 8px; }
+  .btn.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #030712; border-color: transparent; }
   .btn.primary:hover { filter: brightness(1.08); }
-  .btn.danger { color: var(--red); border-color: rgba(251, 113, 133, 0.3); }
-  .btn.warn { color: var(--amber); border-color: rgba(251, 191, 36, 0.3); }
-  .btn.ok { color: var(--green); border-color: rgba(52, 211, 153, 0.3); }
-  .btn.sm { padding: 6px 10px; font-size: 0.75rem; border-radius: 8px; }
-  .btn.xs { padding: 4px 8px; font-size: 0.71rem; border-radius: 7px; }
+  .btn.warn { background: var(--amber-soft); color: var(--amber); border-color: rgba(245,158,11,0.3); }
+  .btn.danger { background: var(--red-soft); color: var(--red); border-color: rgba(239,68,68,0.3); }
+  .btn.success { background: var(--green-soft); color: var(--green); border-color: rgba(16,185,129,0.3); }
 
+  .input, .select, .textarea {
+    background: var(--bg-elev); border: 1px solid var(--border); color: var(--text);
+    border-radius: 10px; padding: 8px 11px; font-family: var(--font-sans); font-size: 0.82rem; outline: none;
+  }
+  .input:focus, .select:focus, .textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+
+  /* Cards & Grid */
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 16px; box-shadow: var(--shadow);
+  }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+  .card-title { font-weight: 800; font-size: 0.92rem; display: flex; align-items: center; gap: 8px; }
+
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+  @media (max-width: 960px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .kpi-grid { grid-template-columns: 1fr; } }
+  .kpi {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 13px 15px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .kpi-lbl { font-size: 0.69rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+  .kpi-val { font-size: 1.38rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .kpi-sub { font-size: 0.72rem; color: var(--muted); }
+
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 900px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+  /* Toolbar & Filters */
   .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
-  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-  .tab {
-    padding: 6px 11px;
-    border-radius: 9px;
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: var(--muted);
-    background: transparent;
-    border: 1px solid transparent;
-    cursor: pointer;
-    font-family: var(--font-sans);
-    transition: all var(--t-fast) ease;
+  .pill-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .pill-tab {
+    padding: 6px 11px; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text-2); font-size: 0.76rem; font-weight: 700; cursor: pointer;
   }
-  .tab:hover { color: var(--text); background: var(--btn); }
-  .tab.active { color: var(--text); background: var(--btn-hover); border-color: var(--border-strong); }
-  .tab-count {
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    opacity: 0.75;
-    margin-left: 3px;
-  }
+  .pill-tab.active { background: var(--accent-soft); border-color: var(--border-strong); color: var(--accent); }
 
-  /* Download Task Cards */
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+  /* Tasks */
+  .task-list { display: flex; flex-direction: column; gap: 10px; }
   .task {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 14px 15px;
-    transition: border-color var(--t-fast) ease, transform var(--t-fast) var(--ease-spring), box-shadow var(--t-fast) ease;
-    min-width: 0;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 13px 15px; display: flex; flex-direction: column; gap: 9px;
   }
-  .task.entering { animation: cardIn var(--t-med) var(--ease-spring); }
-  @keyframes cardIn { from { opacity: 0; transform: translateY(8px) scale(0.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
-  .task.highlight { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.4), 0 10px 28px rgba(14, 165, 233, 0.14); }
-  .task-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-  .task-name { font-weight: 600; font-size: 0.91rem; word-break: break-word; line-height: 1.35; }
+  .task.selected { border-color: var(--accent); background: var(--surface-2); }
+  .task-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .task-name { font-weight: 700; font-size: 0.88rem; word-break: break-word; }
+  .task-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums; }
   .badge {
-    font-size: 0.67rem;
-    font-weight: 700;
-    padding: 3px 8px;
-    border-radius: 999px;
-    white-space: nowrap;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+    padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border);
   }
-  .b-active { background: rgba(56, 189, 248, 0.16); color: var(--accent); }
-  .b-waiting { background: rgba(99, 102, 241, 0.18); color: #a5b4fc; }
-  .b-paused { background: rgba(251, 191, 36, 0.16); color: var(--amber); }
-  .b-complete { background: rgba(52, 211, 153, 0.16); color: var(--green); }
-  .b-error, .b-removed { background: rgba(251, 113, 133, 0.16); color: var(--red); }
+  .badge.active { color: var(--accent); background: var(--accent-soft); border-color: var(--border-strong); }
+  .badge.waiting { color: var(--amber); background: var(--amber-soft); border-color: rgba(245,158,11,0.3); }
+  .badge.paused { color: var(--purple); background: rgba(168,85,247,0.14); border-color: rgba(168,85,247,0.3); }
+  .badge.complete { color: var(--green); background: var(--green-soft); border-color: rgba(16,185,129,0.3); }
+  .badge.error { color: var(--red); background: var(--red-soft); border-color: rgba(239,68,68,0.3); }
 
-  .bar-track {
-    position: relative;
-    height: 8px;
-    border-radius: 999px;
-    background: rgba(255,255,255,0.08);
-    overflow: hidden;
-    margin: 10px 0 8px;
-  }
-  .bar-fill {
-    position: relative;
-    height: 100%;
-    border-radius: 999px;
-    background: linear-gradient(90deg, var(--accent), var(--accent-2));
-    transition: width 0.65s var(--ease-spring);
-    will-change: width;
-  }
-  .bar-fill.complete { background: linear-gradient(90deg, #10b981, #34d399); }
-  .bar-fill.paused { background: linear-gradient(90deg, #d97706, #fbbf24); }
-  .bar-fill.error { background: #ef4444; }
-  .bar-fill.active::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.32), transparent);
-    animation: shimmer 1.6s infinite linear;
-  }
-  @keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+  .pbar { height: 7px; border-radius: 999px; background: rgba(148,163,184,0.14); overflow: hidden; position: relative; }
+  .pfill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width var(--t-med) var(--ease); }
+  .pfill.complete { background: var(--green); }
+  .pfill.error { background: var(--red); }
+  .pfill.paused { background: var(--purple); }
+  .task-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
-  .meta { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 0.77rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .meta b { color: var(--text); font-weight: 600; }
-  .task-err { margin-top: 7px; font-size: 0.77rem; color: var(--red); word-break: break-word; }
-  .task-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  /* Compact Task Table */
+  .tbl-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.79rem; }
+  th, td { padding: 9px 11px; border-bottom: 1px solid var(--border); text-align: left; }
+  th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); background: var(--bg-elev); }
+  tr:hover td { background: var(--surface-2); }
 
-  /* =========================================================
-     WINDOWS TERMINAL-STYLE COMMAND INTERFACE
-     ========================================================= */
+  /* Windows Terminal CLI */
   .wt-window {
-    background: #080b12;
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    border-radius: 14px;
-    overflow: hidden;
-    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
-    display: flex;
-    flex-direction: column;
-    margin-bottom: 14px;
+    background: #070b12; border: 1px solid var(--border); border-radius: var(--radius);
+    overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--shadow);
   }
-  .wt-window.maximized {
-    position: fixed;
-    inset: 10px;
-    z-index: 75;
-    margin: 0;
-    border-radius: 14px;
-  }
+  .wt-window.maximized { position: fixed; inset: 12px; z-index: 60; }
   .wt-titlebar {
-    background: #111726;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 8px 10px 0;
-    min-height: 42px;
-    user-select: none;
+    background: #0d1320; border-bottom: 1px solid var(--border);
+    padding: 7px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
   }
-  .wt-tabs {
-    display: flex;
-    align-items: flex-end;
-    gap: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    flex: 1;
-    min-width: 0;
-  }
-  .wt-tabs::-webkit-scrollbar { display: none; }
+  .wt-tabs { display: flex; align-items: center; gap: 5px; overflow-x: auto; flex: 1; min-width: 0; }
   .wt-tab {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 7px 12px;
-    border-radius: 8px 8px 0 0;
-    font-size: 0.77rem;
-    font-weight: 600;
-    color: var(--muted);
-    background: transparent;
-    border: 1px solid transparent;
-    border-bottom: 0;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: background var(--t-fast) ease, color var(--t-fast) ease;
+    display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 8px;
+    background: transparent; border: 1px solid transparent; color: var(--muted); font-size: 0.76rem; font-weight: 600; cursor: pointer;
   }
-  .wt-tab:hover { background: rgba(255,255,255,0.05); color: var(--text); }
-  .wt-tab.active {
-    background: #06080d;
-    color: var(--text);
-    border-color: rgba(148, 163, 184, 0.18);
+  .wt-tab.active { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }
+  .wt-macros {
+    display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: #0a0f1a;
+    border-bottom: 1px solid var(--border); overflow-x: auto;
   }
-  .wt-tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-  .wt-tab-close {
-    border: 0;
-    background: transparent;
-    color: var(--muted);
-    font-size: 0.8rem;
-    line-height: 1;
-    padding: 1px 4px;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  .wt-tab-close:hover { background: rgba(255,255,255,0.12); color: #fff; }
-  .wt-new-tab {
-    border: 0;
-    background: transparent;
-    color: var(--muted);
-    font-size: 1rem;
-    padding: 5px 9px;
-    margin-bottom: 3px;
-    border-radius: 6px;
-    cursor: pointer;
-  }
-  .wt-new-tab:hover { background: rgba(255,255,255,0.08); color: #fff; }
-
-  .wt-win-ctrls {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding-bottom: 6px;
-    flex: 0 0 auto;
-  }
-  .wt-ctrl-btn {
-    border: 0;
-    background: rgba(255,255,255,0.05);
-    color: var(--text-soft);
-    border-radius: 6px;
-    padding: 5px 8px;
-    font-size: 0.74rem;
-    font-weight: 600;
-    cursor: pointer;
-    font-family: var(--font-sans);
-  }
-  .wt-ctrl-btn:hover { background: rgba(255,255,255,0.14); color: #fff; }
-
-  .wt-toolbar {
-    background: #0b101b;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.1);
-    padding: 7px 12px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .wt-presets { display: flex; gap: 5px; flex-wrap: wrap; }
-
   .wt-canvas {
-    background: #06080d;
-    padding: 14px 14px 8px;
-    font-family: var(--font-mono);
-    font-size: 0.81rem;
-    line-height: 1.54;
-    min-height: 310px;
-    max-height: 520px;
-    overflow-y: auto;
-    color: #e2e8f0;
-    cursor: text;
-    flex: 1;
+    padding: 12px 14px; min-height: 360px; max-height: 520px; overflow-y: auto;
+    font-family: var(--font-mono); font-size: 0.82rem; line-height: 1.5; color: #e2e8f0;
+    white-space: pre-wrap; word-break: break-word;
   }
-  .wt-window.maximized .wt-canvas { max-height: none; }
-  .wt-banner {
-    color: #94a3b8;
-    border-left: 2px solid var(--accent);
-    padding-left: 10px;
-    margin-bottom: 12px;
-    font-size: 0.76rem;
-  }
-  .wt-entry { margin-bottom: 12px; }
-  .wt-cmd-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; word-break: break-all; }
-  .wt-p-user { color: #34d399; font-weight: 700; }
-  .wt-p-host { color: #38bdf8; font-weight: 600; }
-  .wt-p-cwd { color: #a5b4fc; font-weight: 600; }
-  .wt-p-cmd { color: #f8fafc; font-weight: 600; }
-  .wt-out { margin-top: 4px; white-space: pre-wrap; word-break: break-word; color: #dbeafe; }
-  .wt-err { margin-top: 4px; white-space: pre-wrap; word-break: break-word; color: #fda4af; }
-  .wt-meta { margin-top: 4px; font-size: 0.7rem; color: #64748b; display: flex; gap: 10px; align-items: center; }
-  .wt-rc-ok { color: #34d399; }
-  .wt-rc-bad { color: #fb7185; }
-
-  /* ANSI colors */
-  .a-b { font-weight: 700; }
-  .a-dim { opacity: 0.65; }
-  .a-u { text-decoration: underline; }
-  .a-30 { color: #475569; } .a-31 { color: #f87171; } .a-32 { color: #34d399; } .a-33 { color: #fbbf24; }
-  .a-34 { color: #60a5fa; } .a-35 { color: #c084fc; } .a-36 { color: #22d3ee; } .a-37 { color: #f1f5f9; }
-  .a-90 { color: #64748b; } .a-91 { color: #fca5a5; } .a-92 { color: #6ee7b7; } .a-93 { color: #fde68a; }
-  .a-94 { color: #93c5fd; } .a-95 { color: #d8b4fe; } .a-96 { color: #67e8f9; } .a-97 { color: #ffffff; }
-
+  .wt-window.maximized .wt-canvas { flex: 1; max-height: none; }
+  .wt-canvas.nowrap { white-space: pre; overflow-x: auto; }
   .wt-prompt-bar {
-    background: #080c14;
-    border-top: 1px solid rgba(56, 189, 248, 0.18);
-    padding: 9px 12px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    position: relative;
+    display: flex; align-items: center; gap: 8px; padding: 9px 12px;
+    background: #0b111e; border-top: 1px solid var(--border);
   }
-  .wt-prompt-prefix {
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    white-space: nowrap;
-    max-width: 45vw;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .wt-input-wrap {
-    position: relative;
-    flex: 1;
-    min-width: 170px;
-    display: flex;
-    align-items: center;
-  }
+  .wt-prompt-lbl { font-family: var(--font-mono); font-size: 0.78rem; color: var(--accent); white-space: nowrap; }
   .wt-input {
-    width: 100%;
-    background: transparent !important;
-    border: 0 !important;
-    box-shadow: none !important;
-    padding: 4px 2px !important;
-    font-family: var(--font-mono) !important;
-    font-size: 0.84rem !important;
-    color: #fff !important;
-    caret-color: var(--accent);
+    flex: 1; background: transparent; border: none; outline: none; color: #f8fafc;
+    font-family: var(--font-mono); font-size: 0.84rem;
   }
-  .wt-suggest {
-    position: absolute;
-    left: 2px;
-    pointer-events: none;
-    font-family: var(--font-mono);
-    font-size: 0.84rem;
-    color: rgba(148, 163, 184, 0.36);
-    white-space: pre;
-    overflow: hidden;
-    max-width: 100%;
+  .a-b { font-weight: 700; } .a-d { opacity: 0.65; } .a-i { font-style: italic; } .a-u { text-decoration: underline; }
+  .a-30 { color: #64748b; } .a-31 { color: #f87171; } .a-32 { color: #34d399; } .a-33 { color: #fbbf24; }
+  .a-34 { color: #60a5fa; } .a-35 { color: #c084fc; } .a-36 { color: #22d3ee; } .a-37 { color: #f1f5f9; }
+
+  /* Storage Explorer */
+  .crumbs { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 0.78rem; }
+  .crumb { padding: 4px 8px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); cursor: pointer; }
+  .file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .file-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2);
   }
-  .wt-statusbar {
-    background: #0d1424;
-    border-top: 1px solid rgba(148, 163, 184, 0.12);
-    padding: 5px 12px;
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    color: var(--muted);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
+  .file-card {
+    padding: 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2);
+    display: flex; flex-direction: column; gap: 8px;
   }
 
-  /* Grid & Lists */
-  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
-  .kv-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid rgba(148,163,184,0.09); font-size: 0.83rem; }
-  .kv-row:last-child { border-bottom: 0; }
-  .kv-k { color: var(--muted); }
-  .kv-v { font-weight: 600; text-align: right; word-break: break-word; font-variant-numeric: tabular-nums; }
-
-  .stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 9px; margin-top: 10px; }
-  .stat-tile { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 11px; }
-  .stat-tile-k { font-size: 0.69rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-  .stat-tile-v { font-size: 1rem; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; }
-
-  .breadcrumbs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; font-size: 0.79rem; }
-  .crumb {
-    border: 1px solid var(--border);
-    background: var(--btn);
-    color: var(--text-soft);
-    border-radius: 7px;
-    padding: 4px 9px;
-    cursor: pointer;
-    font-family: var(--font-mono);
-    font-size: 0.74rem;
+  /* Modals, Drawer, Toast */
+  .modal-bg {
+    display: none; position: fixed; inset: 0; z-index: 80;
+    background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(6px);
+    align-items: center; justify-content: center; padding: 16px;
   }
-  .crumb:hover { background: var(--btn-hover); color: #fff; }
-
-  .file-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    padding: 10px 6px;
-    border-bottom: 1px solid rgba(148,163,184,0.1);
-    border-radius: 8px;
-    transition: background var(--t-fast) ease;
+  .modal-bg.open { display: flex; }
+  .modal {
+    width: 100%; max-width: 560px; max-height: 86vh; overflow-y: auto;
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 16px;
+    padding: 18px; box-shadow: var(--shadow);
   }
-  .file-row:hover { background: rgba(255,255,255,0.03); }
-  .file-row:last-child { border-bottom: 0; }
-  .file-name { font-size: 0.85rem; font-weight: 600; word-break: break-all; }
-  .file-name.is-dir { color: var(--accent); cursor: pointer; }
-  .file-name.is-dir:hover { text-decoration: underline; }
-  .file-sub { font-size: 0.74rem; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
-
-  .out-pre {
-    background: #05080f;
-    border: 1px solid var(--border);
-    border-radius: 11px;
-    padding: 11px;
-    font-family: var(--font-mono);
-    font-size: 0.76rem;
-    max-height: 260px;
-    overflow: auto;
-    white-space: pre-wrap;
-    word-break: break-word;
-    margin-top: 10px;
+  .drawer {
+    position: fixed; top: 0; right: -440px; width: 420px; max-width: 94vw; height: 100vh; z-index: 75;
+    background: var(--bg-elev); border-left: 1px solid var(--border-strong);
+    padding: 18px; overflow-y: auto; transition: right var(--t-med) var(--ease); box-shadow: var(--shadow);
   }
-
-  .empty {
-    text-align: center;
-    padding: 32px 16px;
-    color: var(--muted);
-    background: var(--surface);
-    border: 1px dashed var(--border);
-    border-radius: var(--radius);
-    font-size: 0.87rem;
-  }
-
+  .drawer.open { right: 0; }
   .toast {
-    position: fixed;
-    left: 50%;
-    bottom: calc(82px + env(safe-area-inset-bottom));
-    transform: translateX(-50%) translateY(10px);
-    background: #131c31;
-    color: #fff;
-    border: 1px solid rgba(56, 189, 248, 0.35);
-    box-shadow: 0 12px 32px rgba(0,0,0,0.45);
-    padding: 9px 16px;
-    border-radius: 11px;
-    font-size: 0.82rem;
-    font-weight: 600;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity var(--t-fast) ease, transform var(--t-fast) var(--ease-spring);
-    z-index: 95;
-    max-width: 92vw;
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(14px);
+    opacity: 0; pointer-events: none; z-index: 95;
+    background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--text);
+    padding: 9px 16px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; box-shadow: var(--shadow);
+    transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-  .modal-bg {
-    position: fixed;
-    inset: 0;
-    background: rgba(3, 6, 14, 0.74);
-    backdrop-filter: blur(6px);
-    display: none;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    z-index: 85;
+  .out-box {
+    background: #070b12; border: 1px solid var(--border); border-radius: 10px;
+    padding: 11px; font-family: var(--font-mono); font-size: 0.77rem; color: #e2e8f0;
+    max-height: 280px; overflow: auto; white-space: pre-wrap; word-break: break-word;
   }
-  .modal-bg.open { display: flex; animation: fadeBg var(--t-fast) ease; }
-  @keyframes fadeBg { from { opacity: 0; } to { opacity: 1; } }
-  .modal {
-    width: 100%;
-    max-width: 480px;
-    background: #0f172a;
-    border: 1px solid var(--border-strong);
-    border-radius: 16px;
-    padding: 18px;
-    box-shadow: 0 24px 60px rgba(0,0,0,0.6);
-  }
-  .modal h3 { margin: 0 0 8px; font-size: 1rem; font-weight: 700; }
-  .modal-sub { font-size: 0.81rem; color: var(--muted); word-break: break-word; margin-bottom: 10px; max-height: 50vh; overflow: auto; }
-  .modal-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
-
-  /* Command Palette */
-  .cp-modal { max-width: 540px; padding: 14px; }
-  .cp-input { width: 100%; font-size: 0.92rem; padding: 11px 13px; margin-bottom: 10px; }
-  .cp-list { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
-  .cp-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 9px 11px;
-    border-radius: 10px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--text);
-    font-family: var(--font-sans);
-    font-size: 0.84rem;
-    font-weight: 600;
-    cursor: pointer;
-    text-align: left;
-  }
-  .cp-item:hover, .cp-item.active {
-    background: rgba(56, 189, 248, 0.14);
-    border-color: rgba(56, 189, 248, 0.35);
-  }
-  .cp-item-sub { font-size: 0.72rem; color: var(--muted); font-weight: 500; }
-
-  /* Responsive Breakpoints */
-  @media (min-width: 1024px) {
-    .sidebar { display: flex; }
-    .tablet-nav { display: none; }
-    .main-col { padding-bottom: 24px; }
-    .toast { bottom: 22px; }
-  }
-  @media (max-width: 639px) {
-    .tablet-nav { display: none; }
-    .bottom-nav { display: grid; }
-    .kpi-grid { grid-template-columns: 1fr 1fr; }
-    .kpi-grid .kpi:first-child { grid-column: span 2; }
-    .cards { grid-template-columns: 1fr; }
-    .grid-2 { grid-template-columns: 1fr; }
-    .wrap { padding: 12px; }
-    .wt-titlebar { flex-wrap: wrap; padding-top: 6px; }
-    .wt-tabs { flex: 1 1 calc(100% - 42px); }
-    .wt-win-ctrls { width: 100%; justify-content: flex-end; border-top: 1px solid rgba(148,163,184,0.1); padding: 5px 0; }
-    .wt-prompt-bar { padding: 8px 10px; gap: 6px; }
-    .wt-prompt-prefix { flex: 1 1 100%; max-width: 100%; font-size: 0.75rem; }
-    .wt-input-wrap { min-width: 0; }
-    .wt-canvas { min-height: 250px; max-height: 55vh; font-size: 0.77rem; }
-  }
+  .stat-tile { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .stat-tile-k { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .stat-tile-v { font-size: 0.92rem; font-weight: 700; margin-top: 3px; word-break: break-word; }
 </style>
 </head>
 <body>
 <div class="shell">
-  <!-- Desktop Sidebar -->
   <aside class="sidebar">
     <div class="brand">
-      <span class="brand-icon">⚡</span>
+      <div class="brand-logo">R4</div>
       <div>
-        <span>RDM Control Center</span>
-        <span class="brand-sub">Fleet &amp; Termux Hub</span>
+        <div class="brand-title">RDM Control Center</div>
+        <div class="brand-sub">Nexus Mission v4</div>
       </div>
     </div>
 
-    <div>
-      <div class="sidebar-section-lbl">Workspace</div>
-      <nav class="side-nav" id="sideNav">
-        <button class="side-btn active" data-view="downloads"><span class="side-btn-left">📥 Downloads</span><span class="kbd">1</span></button>
-        <button class="side-btn" data-view="terminal"><span class="side-btn-left">💻 Terminal</span><span class="kbd">2</span></button>
-        <button class="side-btn" data-view="files"><span class="side-btn-left">🗂 Files</span><span class="kbd">3</span></button>
-        <button class="side-btn" data-view="device"><span class="side-btn-left">📱 Device &amp; Net</span><span class="kbd">4</span></button>
-      </nav>
-    </div>
+    <nav class="side-nav" id="sideNav">
+      <button class="nav-item active" data-view="downloads"><span>⚡ Downloads</span><span class="nav-badge" id="badgeDownloads">0</span></button>
+      <button class="nav-item" data-view="terminal"><span>💻 Terminal</span><span class="nav-badge" id="badgeTabs">1</span></button>
+      <button class="nav-item" data-view="files"><span>📁 Storage</span><span class="nav-badge" id="badgeFiles">-</span></button>
+      <button class="nav-item" data-view="network"><span>📡 Network</span><span class="nav-badge">Lab</span></button>
+      <button class="nav-item" data-view="device"><span>📱 Device</span><span class="nav-badge" id="badgeOnline">0</span></button>
+      <button class="nav-item" data-view="automation"><span>⏱ Automation</span><span class="nav-badge" id="badgeSched">0</span></button>
+      <button class="nav-item" data-view="studio"><span>🎛 Fleet &amp; Studio</span><span class="nav-badge">UI</span></button>
+    </nav>
 
-    <div>
-      <div class="sidebar-section-lbl">Quick Actions</div>
-      <div class="side-nav">
-        <button class="side-btn" id="openCmdPaletteBtn"><span class="side-btn-left">⌘ Command Palette</span><span class="kbd">Ctrl+K</span></button>
-        <button class="side-btn" onclick="fetchState()"><span class="side-btn-left">↻ Sync State</span><span class="kbd">R</span></button>
+    <div class="side-footer">
+      <button class="btn sm" id="openCmdPaletteBtn">⌘ Command Palette <span class="kbd">Ctrl+K</span></button>
+      <button class="btn sm" id="quickAddSideBtn">➕ Queue Download <span class="kbd">N</span></button>
+      <div style="display:flex;gap:6px;">
+        <button class="btn sm" style="flex:1;" id="cycleThemeBtn">🎨 Theme</button>
+        <button class="btn sm" style="flex:1;" id="cycleMotionBtn">🎞 Motion</button>
       </div>
     </div>
   </aside>
 
-  <div class="main-col">
+  <div class="main">
     <header class="topbar">
-      <div class="topbar-inner">
-        <div class="brand">
-          <span class="brand-icon">⚡</span>
-          <div>
-            <span>RDM Control Center</span>
-            <span id="topSubLabel" class="brand-sub">All Devices</span>
-          </div>
-        </div>
-        <div class="top-right">
-          <button id="motionBtn" class="btn sm" title="Animation &amp; Performance Optimization" onclick="cycleMotionMode()">✨ Motion: Auto</button>
-          <button class="btn sm" onclick="fetchState()">↻ Sync</button>
-          <div id="connPill" class="pill offline"><span class="dot"></span><span id="connText">Connecting…</span></div>
-        </div>
+      <div class="top-left">
+        <span class="top-title">Mission Control</span>
+        <span class="top-sub" id="topSubLabel">All Devices</span>
+      </div>
+      <div class="top-right">
+        <span class="conn-pill offline" id="connPill"><span class="conn-dot"></span><span id="connText">Connecting…</span></span>
+        <span class="kbd" id="syncAgeBadge">0s</span>
+        <button class="btn sm" id="forceSyncBtn" title="Force Sync (R)">🔄 Sync</button>
+        <button class="btn sm" id="notifBtn" title="Notifications">🔔 <span id="notifCount">0</span></button>
+        <button class="btn sm primary" id="quickAddTopBtn">➕ Add URL</button>
       </div>
     </header>
 
-    <main class="wrap">
-      <div id="fleetStrip" class="fleet"></div>
-
-      <!-- Tablet Nav -->
+    <main class="content">
       <div class="tablet-nav" id="tabletNav">
-        <button class="nav-btn active" data-view="downloads">📥 Downloads</button>
+        <button class="nav-btn active" data-view="downloads">⚡ Downloads</button>
         <button class="nav-btn" data-view="terminal">💻 Terminal</button>
-        <button class="nav-btn" data-view="files">🗂 Files</button>
-        <button class="nav-btn" data-view="device">📱 Device &amp; Net</button>
+        <button class="nav-btn" data-view="files">📁 Storage</button>
+        <button class="nav-btn" data-view="network">📡 Network</button>
+        <button class="nav-btn" data-view="device">📱 Device</button>
+        <button class="nav-btn" data-view="automation">⏱ Automation</button>
+        <button class="nav-btn" data-view="studio">🎛 Studio</button>
       </div>
 
+      <!-- Zero-Shake Deterministic Fleet Strip -->
+      <section class="fleet" id="fleetStrip" aria-label="Connected Devices"></section>
+
       <!-- VIEW 1: DOWNLOADS -->
-      <section id="view-downloads" class="view active">
+      <section class="view active" id="view-downloads">
         <div class="kpi-grid">
           <div class="kpi">
-            <div class="kpi-lbl">Download Speed</div>
-            <div id="kpiSpeed" class="kpi-val">0 B/s</div>
-            <svg id="spark" class="spark" viewBox="0 0 180 42" preserveAspectRatio="none"></svg>
+            <div class="kpi-lbl">Aggregate Speed</div>
+            <div class="kpi-val num" id="kpiSpeed">0 B/s</div>
+            <div class="kpi-sub" id="kpiPeakSub">Peak: 0 B/s · Avg: 0 B/s</div>
           </div>
           <div class="kpi">
-            <div class="kpi-lbl">Queue</div>
-            <div id="kpiQueue" class="kpi-val">0 / 0</div>
-            <div id="kpiQueueSub" class="kpi-sub">Active / Queued</div>
+            <div class="kpi-lbl">Active / Waiting</div>
+            <div class="kpi-val num" id="kpiQueue">0 / 0</div>
+            <div class="kpi-sub" id="kpiQueueSub">0 of 0 online</div>
           </div>
           <div class="kpi">
             <div class="kpi-lbl">Free Storage</div>
-            <div id="kpiFree" class="kpi-val">--</div>
-            <div id="kpiFreeSub" class="kpi-sub">Across selected</div>
+            <div class="kpi-val num" id="kpiFree">--</div>
+            <div class="kpi-sub" id="kpiFreeSub">Fleet</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-lbl">Live Throughput</div>
+            <svg id="spark" viewBox="0 0 180 42" style="width:100%;height:42px;"></svg>
           </div>
         </div>
 
-        <div class="card">
-          <form id="addForm">
-            <div class="input-row">
-              <input id="addUrl" type="url" placeholder="Paste download URL (HTTP/HTTPS/Magnet/Drive)…" required>
-              <input id="addName" type="text" placeholder="Optional filename" style="max-width:190px;">
-              <button class="btn primary" type="submit">+ Queue</button>
-              <button class="btn" type="button" onclick="openBatchModal()">📋 Batch</button>
+        <div class="card" style="margin-bottom:14px;">
+          <div class="toolbar" style="margin-bottom:8px;">
+            <div style="display:flex;gap:8px;flex:1;min-width:240px;">
+              <input class="input" id="quickUrlInput" placeholder="Paste HTTP/HTTPS/Magnet URL to queue immediately..." style="flex:1;" />
+              <input class="input" id="quickNameInput" placeholder="Optional filename" style="width:170px;" />
+              <button class="btn primary" id="quickQueueBtn">⬇ Download</button>
             </div>
-          </form>
-        </div>
-
-        <div class="toolbar">
-          <div id="filterTabs" class="tabs">
-            <button class="tab active" data-filter="open">Active &amp; Paused <span class="tab-count" id="cntOpen">0</span></button>
-            <button class="tab" data-filter="all">All <span class="tab-count" id="cntAll">0</span></button>
-            <button class="tab" data-filter="done">Completed <span class="tab-count" id="cntDone">0</span></button>
-            <button class="tab" data-filter="error">Failed <span class="tab-count" id="cntErr">0</span></button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn sm" id="pauseAllBtn">⏸ Pause All</button>
+              <button class="btn sm" id="resumeAllBtn">▶ Resume All</button>
+              <button class="btn sm" id="cleanDoneBtn">🧹 Clean Done</button>
+              <button class="btn sm" id="exportQueueBtn">📤 Export JSON</button>
+            </div>
           </div>
-          <div class="input-row" style="flex:0 0 auto;">
-            <input id="taskSearch" type="text" placeholder="Filter tasks…" style="min-width:130px;max-width:190px;padding:6px 10px;font-size:0.78rem;">
-            <button class="btn sm" onclick="batchAction('pause_all')">⏸ Pause All</button>
-            <button class="btn sm" onclick="batchAction('resume_all')">▶ Resume All</button>
-            <button class="btn sm" onclick="openGlobalLimitModal()">🚦 Limits</button>
-            <button class="btn sm" onclick="runDeviceTool('aria2_save')">💾 Save</button>
-          </div>
-        </div>
 
-        <div id="cards" class="cards"></div>
-      </section>
-
-      <!-- VIEW 2: WINDOWS TERMINAL-STYLE REMOTE SHELL -->
-      <section id="view-terminal" class="view">
-        <div id="wtWindow" class="wt-window" aria-label="Remote Termux Shell">
-          <div class="wt-titlebar">
-            <div class="wt-tabs" id="wtTabs"></div>
-            <button class="wt-new-tab" title="New Terminal Tab" onclick="createTermTab()">＋</button>
-            <div class="wt-win-ctrls">
-              <select id="termTimeout" title="Command Timeout" style="min-width:68px;padding:3px 6px;font-size:0.72rem;border-radius:6px;">
-                <option value="45">45s</option>
-                <option value="120">120s</option>
-                <option value="300">300s</option>
+          <div class="toolbar" style="margin-bottom:0;">
+            <div class="pill-tabs" id="statusFilterTabs">
+              <button class="pill-tab active" data-filter="active">Active &amp; Queued</button>
+              <button class="pill-tab" data-filter="all">All</button>
+              <button class="pill-tab" data-filter="complete">Completed</button>
+              <button class="pill-tab" data-filter="error">Errors</button>
+            </div>
+            <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+              <input class="input" id="taskSearchInput" placeholder="Filter tasks (/)" style="width:180px;padding:6px 10px;" />
+              <select class="select" id="taskSortSelect" style="padding:6px 10px;">
+                <option value="status">Sort: Status</option>
+                <option value="speed">Sort: Speed</option>
+                <option value="progress">Sort: Progress</option>
+                <option value="size">Sort: Size</option>
+                <option value="name">Sort: Name</option>
               </select>
-              <button class="wt-ctrl-btn" onclick="resetTermCwd()" title="Reset Working Directory to ~">~ Home</button>
-              <button class="wt-ctrl-btn" onclick="copyLastTerm()" title="Copy Last Output">Copy</button>
-              <button class="wt-ctrl-btn" onclick="clearTerm()" title="Clear Screen (Ctrl+L)">Clear</button>
-              <button class="wt-ctrl-btn" id="wtMaxBtn" onclick="toggleTermMaximize()" title="Maximize / Restore">⛶</button>
+              <button class="btn sm" id="toggleTaskViewBtn">⊞ Table</button>
+              <button class="btn sm" id="selectAllTasksBtn">☑ Select</button>
             </div>
           </div>
-
-          <div class="wt-toolbar">
-            <div class="wt-presets">
-              <button class="btn xs" onclick="runPreset('pgrep -af &quot;aria2c|main.py|crond&quot;')">Processes</button>
-              <button class="btn xs" onclick="runPreset('df -h')">Disk</button>
-              <button class="btn xs" onclick="runPreset('free -h')">RAM</button>
-              <button class="btn xs" onclick="runPreset('git status -sb && git log -n 3 --oneline')">Git</button>
-              <button class="btn xs" onclick="runPreset('tail -n 30 ~/remote-download-manager/logs/bot.log')">Bot Log</button>
-              <button class="btn xs" onclick="runPreset('tail -n 30 ~/remote-download-manager/logs/aria2.log')">Aria2 Log</button>
-              <button class="btn xs" onclick="runPreset('ip -4 -br addr')">IPs</button>
-              <button class="btn xs" onclick="runPreset('ls -la --color=always')">ls -la</button>
+          <div id="batchTaskBar" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span class="mono" id="batchCountLbl" style="font-size:0.78rem;">0 selected</span>
+            <div style="display:flex;gap:6px;">
+              <button class="btn sm" id="batchPauseBtn">⏸ Pause Selected</button>
+              <button class="btn sm" id="batchResumeBtn">▶ Resume Selected</button>
+              <button class="btn sm danger" id="batchStopBtn">🛑 Stop Selected</button>
+              <button class="btn sm" id="batchClearSelBtn">Clear</button>
             </div>
-            <span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--muted);">Tab: autocomplete · ↑/↓: history · Ctrl+L: clear · Ctrl+Enter: BG</span>
-          </div>
-
-          <div id="termOutput" class="wt-canvas" onclick="focusTermInput()"></div>
-
-          <form id="termForm" class="wt-prompt-bar">
-            <span id="termPromptPrefix" class="wt-prompt-prefix"></span>
-            <div class="wt-input-wrap">
-              <span id="termSuggest" class="wt-suggest"></span>
-              <input id="termInput" class="wt-input" type="text" placeholder="Type command (help, clear, ls, git status…)…" autocomplete="off" autocapitalize="off" spellcheck="false">
-            </div>
-            <button id="termRunBtn" class="btn sm primary" type="submit">▶ Run</button>
-            <button class="btn sm warn" type="button" onclick="runTermBg()" title="Run in background (shell_bg)">⚡ BG</button>
-          </form>
-
-          <div class="wt-statusbar">
-            <span>Remote Termux Shell · Target: <b id="termDevLabel" style="color:var(--accent);">--</b></span>
-            <span id="termStatusRight">Ready · cwd: ~</span>
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-title">
-            <span>🧵 Background Shell Jobs</span>
-            <button class="btn sm" onclick="loadShellJobs()">↻ Refresh Jobs</button>
-          </div>
-          <div id="shellJobsList" class="file-sub">No background jobs yet. Use ⚡ BG or Ctrl+Enter for long-running commands.</div>
-        </div>
+        <div id="taskContainer" class="task-list"></div>
       </section>
 
-      <!-- VIEW 3: FILES & STORAGE -->
-      <section id="view-files" class="view">
-        <div class="card">
-          <div class="card-title">
-            <span>🗂 Storage Explorer</span>
-            <div class="input-row" style="flex:0 0 auto;">
-              <button class="btn sm" onclick="createFolderPrompt()">📁 + Folder</button>
-              <button class="btn sm warn" onclick="loadOrphans()">🩹 Orphans</button>
-              <button class="btn sm" onclick="loadOldFiles()">⏳ 7d+ Old</button>
-              <button class="btn sm primary" onclick="loadFiles(0)">↻ Refresh</button>
+      <!-- VIEW 2: TERMINAL (Windows Terminal-style CLI) -->
+      <section class="view" id="view-terminal">
+        <div class="wt-window" id="wtWindow">
+          <div class="wt-titlebar">
+            <div class="wt-tabs" id="termTabs"></div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="kbd" id="termDevLabel">offline</span>
+              <button class="btn sm" id="newTermTabBtn">➕ Tab</button>
+              <button class="btn sm" id="termBroadcastBtn" title="Broadcast command to all online devices">📡 All: OFF</button>
+              <button class="btn sm" id="termWrapBtn">↩ Wrap</button>
+              <button class="btn sm" id="termFontDownBtn">A-</button>
+              <button class="btn sm" id="termFontUpBtn">A+</button>
+              <button class="btn sm" id="termCopyBtn">📋 Copy</button>
+              <button class="btn sm" id="termExportBtn">💾 .log</button>
+              <button class="btn sm" id="termClearBtn">🧹 Clear</button>
+              <button class="btn sm" id="termMaxBtn">⛶ Max</button>
             </div>
           </div>
-          <div id="storageStats" class="file-sub" style="margin-bottom:6px;">Tap Refresh to scan download folder.</div>
-          <div class="bar-track" style="height:6px;margin:4px 0 12px;"><div id="storageBar" class="bar-fill" style="width:0%;"></div></div>
-          <div id="fileBreadcrumbs" class="breadcrumbs"></div>
-          <div class="input-row" style="margin-bottom:10px;">
-            <input id="fileSearch" type="text" placeholder="Search filename…" onkeydown="if(event.key==='Enter'){event.preventDefault();searchFiles();}">
-            <button class="btn sm" onclick="searchFiles()">🔎 Search</button>
-            <select id="fileSort" style="max-width:140px;" onchange="loadFiles(0)">
-              <option value="size">Sort: Size</option>
-              <option value="date">Sort: Date</option>
-              <option value="name">Sort: Name</option>
+          <div class="wt-macros" id="termMacros">
+            <span style="font-size:0.7rem;color:var(--muted);font-weight:700;">MACROS:</span>
+            <button class="btn sm" data-macro="uname -a && uptime">Sys</button>
+            <button class="btn sm" data-macro="df -h">Disk</button>
+            <button class="btn sm" data-macro="free -h">RAM</button>
+            <button class="btn sm" data-macro="ps aux | head -n 20">Procs</button>
+            <button class="btn sm" data-macro="ip a">IP</button>
+            <button class="btn sm" data-macro="ls -la ~/downloads">Downloads</button>
+            <button class="btn sm" data-macro="aria2c --version | head -n 3">Aria2</button>
+            <input class="input" id="termFindInput" placeholder="Find in output..." style="margin-left:auto;padding:4px 8px;width:150px;font-size:0.74rem;" />
+          </div>
+          <div class="wt-canvas" id="termCanvas">Remote Termux Shell ready. Type a command or click a macro.</div>
+          <div class="wt-prompt-bar">
+            <span class="wt-prompt-lbl" id="termPromptLbl">termux@device:~$</span>
+            <input class="wt-input" id="termInput" placeholder="Enter shell command (Tab=complete, ↑↓=history)..." autocomplete="off" />
+            <select class="select" id="termTimeoutSelect" style="padding:4px 8px;font-size:0.74rem;">
+              <option value="30">30s</option>
+              <option value="60" selected>60s</option>
+              <option value="180">180s</option>
             </select>
+            <button class="btn sm primary" id="runShellBtn">▶ Run</button>
+            <button class="btn sm" id="runShellBgBtn" title="Run in background (shell_bg)">⚙ BG</button>
           </div>
-          <div id="filesList"><div class="empty">Open this tab or tap Refresh to browse files.</div></div>
-          <div id="filesPager" class="toolbar" style="margin-top:10px;margin-bottom:0;"></div>
+        </div>
+
+        <div class="card" style="margin-top:14px;">
+          <div class="card-head">
+            <div class="card-title">⚙ Background Shell Jobs (shell_bg)</div>
+            <button class="btn sm" id="refreshJobsBtn">🔄 Refresh Jobs</button>
+          </div>
+          <div id="shellJobsList" class="out-box" style="max-height:180px;">Click Refresh Jobs to load background tasks.</div>
         </div>
       </section>
 
-      <!-- VIEW 4: DEVICE & NETWORK -->
-      <section id="view-device" class="view">
-        <div class="grid-2">
-          <div class="card">
-            <div class="card-title">
-              <span>🧠 System &amp; Battery</span>
-              <button class="btn sm primary" onclick="loadDeviceHealth()">↻ Refresh</button>
-            </div>
-            <div id="healthBody" class="file-sub">Tap Refresh to load CPU, RAM, and Battery telemetry.</div>
-            <div class="input-row" style="margin-top:12px;">
-              <button class="btn sm ok" onclick="runDeviceTool('wakelock',{enabled:true})">🔒 WakeLock ON</button>
-              <button class="btn sm" onclick="runDeviceTool('wakelock',{enabled:false})">🔓 WakeLock OFF</button>
-              <button class="btn sm" onclick="runDeviceTool('locate')">📍 Locate</button>
-              <button class="btn sm primary" onclick="updateSelectedDevice()">🔄 Update Code</button>
+      <!-- VIEW 3: STORAGE EXPLORER -->
+      <section class="view" id="view-files">
+        <div class="card" style="margin-bottom:12px;">
+          <div class="toolbar">
+            <div class="crumbs" id="fileBreadcrumbs"></div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn sm" id="filesUpBtn">⬆ Up</button>
+              <button class="btn sm" id="filesHomeBtn">🏠 Home</button>
+              <button class="btn sm" id="filesMkdirBtn">📁+ Mkdir</button>
+              <button class="btn sm" id="filesViewModeBtn">⊞ Grid</button>
+              <button class="btn sm primary" id="filesRefreshBtn">🔄 Refresh</button>
             </div>
           </div>
-
-          <div class="card">
-            <div class="card-title">
-              <span>📶 Wi-Fi &amp; Network</span>
-              <button class="btn sm primary" onclick="runSpeedtest()">⚡ Speedtest</button>
+          <div class="toolbar" style="margin-bottom:0;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="pill-tab active" data-ftype="all">All</button>
+              <button class="pill-tab" data-ftype="dir">Folders</button>
+              <button class="pill-tab" data-ftype="video">Video</button>
+              <button class="pill-tab" data-ftype="archive">Archives</button>
+              <button class="pill-tab" data-ftype="large">&gt;100 MB</button>
             </div>
-            <div class="input-row">
-              <button class="btn sm" onclick="loadWifiInfo()">📶 Wi-Fi</button>
-              <button class="btn sm" onclick="scanWifi()">📡 Scan Wi-Fi</button>
-              <button class="btn sm" onclick="loadIpInfo()">🌐 IP &amp; SSH</button>
-              <button class="btn sm" onclick="runPing()">🏓 Ping</button>
-              <button class="btn sm" onclick="probeUrlPrompt()">🔎 Probe</button>
+            <div style="display:flex;gap:7px;flex-wrap:wrap;">
+              <input class="input" id="fileSearchInput" placeholder="Search files..." style="width:180px;padding:6px 10px;" />
+              <select class="select" id="fileSortSelect" style="padding:6px 10px;">
+                <option value="size">Sort: Largest</option>
+                <option value="date">Sort: Newest</option>
+                <option value="name">Sort: Name</option>
+              </select>
             </div>
-            <div id="netVisual" style="margin-top:10px;"></div>
           </div>
         </div>
+        <div id="filesContainer"></div>
+      </section>
 
+      <!-- VIEW 4: NETWORK & WI-FI LAB -->
+      <section class="view" id="view-network">
         <div class="grid-2">
           <div class="card">
-            <div class="card-title">
-              <span>🧾 Live Logs &amp; SSH</span>
-              <div class="input-row" style="flex:0 0 auto;">
-                <button class="btn sm" onclick="runDeviceTool('ssh_ctrl',{action:'start'})">🔑 Start SSH</button>
-                <button class="btn sm danger" onclick="runDeviceTool('ssh_ctrl',{action:'stop'})">🛑 Stop SSH</button>
+            <div class="card-head">
+              <div class="card-title">📶 Wi-Fi Control &amp; Scanner</div>
+              <div style="display:flex;gap:6px;">
+                <button class="btn sm" id="wifiInfoBtn">Info</button>
+                <button class="btn sm primary" id="wifiScanBtn">🔍 Scan</button>
+                <button class="btn sm success" id="wifiOnBtn">ON</button>
+                <button class="btn sm danger" id="wifiOffBtn">OFF</button>
               </div>
             </div>
-            <div class="input-row">
-              <button class="btn sm" onclick="loadLogs('bot')">bot.log</button>
-              <button class="btn sm" onclick="loadLogs('aria2')">aria2.log</button>
-              <button class="btn sm" onclick="loadLogs('supervisor')">supervisor.log</button>
-              <button class="btn sm" onclick="loadProcs()">⚙ Procs</button>
-            </div>
-            <pre id="logsOutput" class="out-pre" style="display:none;"></pre>
+            <div id="wifiOut" class="out-box">Click Info or Scan to inspect Wi-Fi.</div>
+            <div id="wifiList" style="display:flex;flex-direction:column;gap:6px;margin-top:10px;"></div>
           </div>
 
           <div class="card">
-            <div class="card-title">
-              <span>⏰ Scheduler &amp; Clipboard</span>
-              <button class="btn sm" onclick="loadSchedules()">↻ Refresh</button>
+            <div class="card-head">
+              <div class="card-title">🌐 Diagnostics &amp; Speedtest</div>
+              <div style="display:flex;gap:6px;">
+                <button class="btn sm primary" id="speedtestBtn">🚀 Speedtest</button>
+                <button class="btn sm" id="ipInfoBtn">🌍 Public IP</button>
+                <button class="btn sm" id="netstatsBtn">📊 Netstats</button>
+              </div>
             </div>
-            <form id="schedForm" class="input-row" style="margin-bottom:8px;">
-              <input id="schedWhen" type="text" placeholder="When (30m / 23:30)" style="max-width:145px;" required>
-              <input id="schedUrl" type="url" placeholder="https://..." required>
-              <button class="btn sm primary" type="submit">+ Schedule</button>
-            </form>
-            <div id="schedList" class="file-sub">No scheduled jobs loaded.</div>
-            <div class="input-row" style="margin-top:12px;">
-              <input id="clipInput" type="text" placeholder="Text for device clipboard…">
-              <button class="btn sm" onclick="readClip()">📋 Read</button>
-              <button class="btn sm" onclick="writeClip()">📝 Write</button>
+            <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
+              <input class="input" id="netTargetInput" placeholder="Host / Domain / URL (e.g. 1.1.1.1 or https://...)" style="flex:1;" />
+              <button class="btn sm" id="pingBtn">Ping</button>
+              <button class="btn sm" id="dnsBtn">DNS</button>
+              <button class="btn sm" id="probeBtn">HTTP Probe</button>
             </div>
+            <div id="netOut" class="out-box">Run a network diagnostic tool above.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 5: DEVICE TELEMETRY & POWER -->
+      <section class="view" id="view-device">
+        <div class="card" style="margin-bottom:14px;">
+          <div class="card-head">
+            <div class="card-title">📱 Hardware &amp; Power Controls</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn sm primary" id="sysinfoBtn">💻 SysInfo</button>
+              <button class="btn sm" id="batteryBtn">🔋 Battery</button>
+              <button class="btn sm" id="screenshotBtn">📸 Screenshot</button>
+              <button class="btn sm" id="locateBtn">📍 GPS Locate</button>
+              <button class="btn sm" id="wakeOnBtn">☀ WakeLock ON</button>
+              <button class="btn sm" id="wakeOffBtn">🌙 WakeLock OFF</button>
+              <button class="btn sm warn" id="selfUpdateBtn">⬆ Update Agent</button>
+            </div>
+          </div>
+          <div id="deviceTiles" class="grid-3"></div>
+          <div id="screenshotPreview" style="margin-top:10px;display:none;"></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">📋 Clipboard &amp; SSH Daemon</div>
+              <div style="display:flex;gap:6px;">
+                <button class="btn sm" id="clipGetBtn">📥 Get Clip</button>
+                <button class="btn sm" id="sshStartBtn">SSH Start</button>
+                <button class="btn sm" id="sshStopBtn">SSH Stop</button>
+                <button class="btn sm" id="sshStatusBtn">SSH Status</button>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;margin-bottom:8px;">
+              <input class="input" id="clipSetInput" placeholder="Text to push to phone clipboard..." style="flex:1;" />
+              <button class="btn sm primary" id="clipSetBtn">📤 Push</button>
+            </div>
+            <div id="devMiscOut" class="out-box">Clipboard &amp; SSH output appears here.</div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">📜 Live Logs &amp; Processes</div>
+              <div style="display:flex;gap:6px;">
+                <select class="select" id="logKindSelect" style="padding:4px 8px;">
+                  <option value="bot">bot</option>
+                  <option value="aria2">aria2</option>
+                  <option value="supervisor">supervisor</option>
+                </select>
+                <button class="btn sm primary" id="loadLogsBtn">📜 Logs</button>
+                <button class="btn sm" id="loadProcsBtn">⚙ Procs</button>
+              </div>
+            </div>
+            <div id="devLogsOut" class="out-box">Select a log source or click Procs.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 6: AUTOMATION & AUDIT -->
+      <section class="view" id="view-automation">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">⏰ Scheduled Downloads</div>
+              <button class="btn sm" id="refreshSchedBtn">🔄 Refresh</button>
+            </div>
+            <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
+              <input class="input" id="schedTimeInput" placeholder="HH:MM (e.g. 23:30)" style="width:120px;" />
+              <input class="input" id="schedUrlInput" placeholder="Download URL" style="flex:1;" />
+              <button class="btn sm primary" id="addSchedBtn">➕ Schedule</button>
+            </div>
+            <div id="schedList" class="out-box">Click Refresh to load schedules.</div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">🛡 Hub Audit Log &amp; Aria2 Engine</div>
+              <div style="display:flex;gap:6px;">
+                <button class="btn sm" id="saveAriaSessionBtn">💾 Save Session</button>
+                <button class="btn sm primary" id="loadAuditBtn">🔄 Hub Audit</button>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
+              <input class="input" id="globalSpeedInput" placeholder="Global limit (e.g. 5M, 0=unlim)" style="flex:1;" />
+              <button class="btn sm" id="setGlobalSpeedBtn">Set Speed</button>
+              <input class="input" id="maxDlInput" placeholder="Max concurrent (e.g. 3)" style="width:150px;" />
+              <button class="btn sm" id="setMaxDlBtn">Set Max</button>
+            </div>
+            <div id="auditOut" class="out-box">Click Hub Audit to view recent events.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 7: FLEET MATRIX & UI STUDIO -->
+      <section class="view" id="view-studio">
+        <div class="card" style="margin-bottom:14px;">
+          <div class="card-head">
+            <div class="card-title">🎛 UI Customization Studio</div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn sm" id="exportPrefsBtn">📤 Export Prefs</button>
+              <button class="btn sm danger" id="resetPrefsBtn">↺ Reset</button>
+            </div>
+          </div>
+          <div class="grid-3">
+            <div class="stat-tile">
+              <div class="stat-tile-k">Theme Palette</div>
+              <select class="select" id="prefTheme" style="width:100%;margin-top:6px;">
+                <option value="obsidian">Obsidian Cyan</option>
+                <option value="emerald">Emerald Matrix</option>
+                <option value="amber">Amber Terminal</option>
+                <option value="violet">Violet Nebula</option>
+                <option value="oled">OLED Pitch Black</option>
+                <option value="arctic">Arctic Light</option>
+              </select>
+            </div>
+            <div class="stat-tile">
+              <div class="stat-tile-k">Layout Density</div>
+              <select class="select" id="prefDensity" style="width:100%;margin-top:6px;">
+                <option value="comfortable">Comfortable</option>
+                <option value="compact">Compact</option>
+                <option value="ultra">Ultra-Dense</option>
+              </select>
+            </div>
+            <div class="stat-tile">
+              <div class="stat-tile-k">Motion Mode</div>
+              <select class="select" id="prefMotion" style="width:100%;margin-top:6px;">
+                <option value="fluid">Fluid</option>
+                <option value="snappy">Snappy</option>
+                <option value="reduced">Reduced (Zero Anim)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">📊 Multi-Device Fleet Matrix</div>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr><th>Device</th><th>Status</th><th>Speed</th><th>Active / Wait</th><th>Free / Total</th><th>Aria2</th><th>Platform</th></tr>
+              </thead>
+              <tbody id="fleetMatrixBody"></tbody>
+            </table>
           </div>
         </div>
       </section>
@@ -1180,67 +832,99 @@ export function renderLiveViewHtml(opts: {
   </div>
 </div>
 
-<!-- Mobile Bottom Navigation -->
+<!-- Mobile Bottom Nav -->
 <nav class="bottom-nav" id="bottomNav">
-  <button class="bnav-btn active" data-view="downloads"><span class="ico">📥</span><span>Downloads</span></button>
-  <button class="bnav-btn" data-view="terminal"><span class="ico">💻</span><span>Terminal</span></button>
-  <button class="bnav-btn" data-view="files"><span class="ico">🗂</span><span>Files</span></button>
-  <button class="bnav-btn" data-view="device"><span class="ico">📱</span><span>Device</span></button>
+  <button class="nav-btn active" data-view="downloads">⚡<span>Tasks</span></button>
+  <button class="nav-btn" data-view="terminal">💻<span>Shell</span></button>
+  <button class="nav-btn" data-view="files">📁<span>Files</span></button>
+  <button class="nav-btn" data-view="network">📡<span>Net</span></button>
+  <button class="nav-btn" data-view="device">📱<span>Device</span></button>
 </nav>
 
-<div id="toast" class="toast"></div>
+<!-- Inspector Drawer -->
+<aside class="drawer" id="inspectorDrawer">
+  <div class="card-head">
+    <div class="card-title" id="drawerTitle">Inspector</div>
+    <button class="btn sm" id="closeDrawerBtn">✕</button>
+  </div>
+  <div id="drawerBody"></div>
+</aside>
 
-<div id="modalBg" class="modal-bg" onclick="if(event.target===this)closeModal()">
+<!-- Command Palette Modal -->
+<div class="modal-bg" id="cmdPaletteBg">
   <div class="modal">
-    <h3 id="modalTitle">Modal</h3>
-    <div id="modalSub" class="modal-sub"></div>
-    <input id="modalInput" type="text" placeholder="" onkeydown="if(event.key==='Enter'){event.preventDefault();submitModal();}">
-    <textarea id="modalTextarea" style="display:none;" placeholder="Paste one URL per line…"></textarea>
-    <div class="modal-row">
-      <button class="btn" onclick="closeModal()">Cancel</button>
-      <button id="modalSubmitBtn" class="btn primary" onclick="submitModal()">Save</button>
-    </div>
+    <input class="input" id="cpInput" placeholder="Type a command or view name..." style="width:100%;margin-bottom:10px;" />
+    <div id="cpList" style="display:flex;flex-direction:column;gap:5px;max-height:340px;overflow-y:auto;"></div>
   </div>
 </div>
 
-<div id="cmdPaletteBg" class="modal-bg" onclick="if(event.target===this)closeCmdPalette()">
-  <div class="modal cp-modal">
-    <input id="cpInput" class="cp-input" type="text" placeholder="Type a command, view, or device… (Esc to close)" autocomplete="off">
-    <div id="cpList" class="cp-list"></div>
+<!-- Generic Modal -->
+<div class="modal-bg" id="modalBg">
+  <div class="modal">
+    <div class="card-head">
+      <div class="card-title" id="modalTitle">Action</div>
+      <button class="btn sm" id="closeModalBtn">✕</button>
+    </div>
+    <div id="modalBody"></div>
   </div>
 </div>
+
+<div class="toast" id="toast"></div>
 
 <script>
 const BOOT = ${boot};
 let state = { devices: [], snapshots: {} };
 let selectedDevice = BOOT.device || "";
-let activeFilter = "open";
 let activeView = "downloads";
+let activeFilter = "active";
+let taskViewMode = "cards";
+let selectedTasks = new Set();
 let speedHistory = new Array(32).fill(0);
+let peakSpeed = 0;
 let ws = null;
 let wsReconnectTimer = null;
-let modalCfg = null;
+let lastSyncTs = Date.now();
+let initialGidHandled = false;
 let filesLoadedOnce = false;
 let currentSubdir = "";
-let initialGidHandled = false;
+let currentFileView = "list";
+let currentFileType = "all";
+let lastFileItems = [];
+let termBroadcast = false;
+let termWrap = true;
+let termFontSize = 13;
+let notifications = [];
 
-/* Motion Optimization Mode */
-const MOTION_MODES = ["auto", "ultra", "eco"];
-let motionMode = localStorage.getItem("rdm_motion") || "auto";
-if (!MOTION_MODES.includes(motionMode)) motionMode = "auto";
-function applyMotionMode() {
-  document.documentElement.setAttribute("data-motion", motionMode);
-  const labels = { auto: "✨ Motion: Auto", ultra: "🚀 Motion: Ultra", eco: "🔋 Motion: Eco" };
-  const btn = document.getElementById("motionBtn");
-  if (btn) btn.textContent = labels[motionMode];
+const PREFS_KEY = "rdm_nexus_prefs_v4";
+let prefs = { theme: "obsidian", density: "comfortable", motion: "fluid", pinned: [] };
+try {
+  const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+  prefs = { ...prefs, ...saved };
+} catch {}
+
+function applyPrefs() {
+  document.documentElement.setAttribute("data-theme", prefs.theme);
+  document.documentElement.setAttribute("data-density", prefs.density);
+  document.documentElement.setAttribute("data-motion", prefs.motion);
+  const pt = document.getElementById("prefTheme"); if (pt) pt.value = prefs.theme;
+  const pd = document.getElementById("prefDensity"); if (pd) pd.value = prefs.density;
+  const pm = document.getElementById("prefMotion"); if (pm) pm.value = prefs.motion;
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {}
+}
+applyPrefs();
+
+function cycleTheme() {
+  const list = ["obsidian", "emerald", "amber", "violet", "oled", "arctic"];
+  prefs.theme = list[(list.indexOf(prefs.theme) + 1) % list.length];
+  applyPrefs();
+  toast("Theme: " + prefs.theme);
 }
 function cycleMotionMode() {
-  motionMode = MOTION_MODES[(MOTION_MODES.indexOf(motionMode) + 1) % MOTION_MODES.length];
-  localStorage.setItem("rdm_motion", motionMode);
-  applyMotionMode();
-  toast("Animation mode: " + motionMode.toUpperCase());
+  const list = ["fluid", "snappy", "reduced"];
+  prefs.motion = list[(list.indexOf(prefs.motion) + 1) % list.length];
+  applyPrefs();
+  toast("Motion: " + prefs.motion);
 }
-applyMotionMode();
 
 /* Helpers */
 function esc(s) {
@@ -1266,10 +950,17 @@ function fmtEta(sec) {
 }
 function toast(msg) {
   const el = document.getElementById("toast");
+  if (!el) return;
   el.textContent = msg;
   el.classList.add("show");
   clearTimeout(window.__toastT);
   window.__toastT = setTimeout(() => el.classList.remove("show"), 2600);
+}
+function addNotif(msg) {
+  notifications.unshift({ ts: new Date().toLocaleTimeString(), msg });
+  if (notifications.length > 40) notifications.pop();
+  const c = document.getElementById("notifCount");
+  if (c) c.textContent = String(notifications.length);
 }
 function targetDevice() {
   if (selectedDevice) return selectedDevice;
@@ -1304,8 +995,9 @@ function switchView(view) {
     v.classList.toggle("active", v.id === "view-" + view);
   });
   if (view === "files" && !filesLoadedOnce) { filesLoadedOnce = true; loadFiles(0); }
-  if (view === "device") { loadDeviceHealth(); loadSchedules(); }
-  if (view === "terminal") { loadShellJobs(); setTimeout(focusTermInput, 40); }
+  if (view === "device") { loadDeviceHealth(); }
+  if (view === "automation") { loadSchedules(); loadHubAudit(); }
+  if (view === "terminal") { setTimeout(focusTermInput, 40); }
 }
 ["sideNav", "tabletNav", "bottomNav"].forEach(id => {
   const el = document.getElementById(id);
@@ -1316,9 +1008,88 @@ function switchView(view) {
   });
 });
 
+/* Deterministic Zero-Shake Fleet Renderer */
+const fleetNodes = new Map();
+let lastFleetOrder = "";
+
+function pickDevice(id) {
+  selectedDevice = id;
+  render(false);
+}
+
+function renderFleet(devices) {
+  const fleetEl = document.getElementById("fleetStrip");
+  if (!fleetEl) return;
+  const sorted = [...devices].sort((a, b) => {
+    if (Boolean(a.online) !== Boolean(b.online)) return a.online ? -1 : 1;
+    const ap = prefs.pinned.includes(a.device_id) ? 0 : 1;
+    const bp = prefs.pinned.includes(b.device_id) ? 0 : 1;
+    if (ap !== bp) return ap - bp;
+    const n = String(a.name || "").localeCompare(String(b.name || ""));
+    return n !== 0 ? n : String(a.device_id).localeCompare(String(b.device_id));
+  });
+  const onlineCount = sorted.filter(d => d.online).length;
+  const items = [
+    {
+      key: "__all__", id: "",
+      title: "🌐 All Devices", right: onlineCount + "/" + sorted.length,
+      rightColor: "var(--green)", sub: "Fleet overview",
+      pct: sorted.length ? (onlineCount / sorted.length) * 100 : 0,
+    },
+    ...sorted.map(d => ({
+      key: d.device_id, id: d.device_id,
+      title: (d.online ? "🟢 " : "🔴 ") + (d.name || d.device_id),
+      right: d.device_id, rightColor: "var(--muted)",
+      sub: fmtBytes(d.download_speed) + "/s · " + fmtBytes(d.free_bytes) + " free",
+      pct: d.total_bytes > 0 ? Math.min(100, Math.max(0, ((d.total_bytes - d.free_bytes) / d.total_bytes) * 100)) : 0,
+    })),
+  ];
+
+  const orderSig = items.map(i => i.key).join("|");
+  const activeKeys = new Set(items.map(i => i.key));
+  for (const [k, node] of fleetNodes.entries()) {
+    if (!activeKeys.has(k)) { node.remove(); fleetNodes.delete(k); }
+  }
+  const needReorder = orderSig !== lastFleetOrder;
+  lastFleetOrder = orderSig;
+
+  items.forEach((it, idx) => {
+    let el = fleetNodes.get(it.key);
+    if (!el) {
+      el = document.createElement("button");
+      el.className = "dev-card";
+      el.dataset.pickDevice = it.id;
+      el.innerHTML =
+        '<div class="dev-card-top"><span class="dc-title"></span><span class="dc-right"></span></div>' +
+        '<div class="dev-card-sub"></div>' +
+        '<div class="mini-bar"><div class="mini-fill"></div></div>';
+      fleetNodes.set(it.key, el);
+      fleetEl.appendChild(el);
+    }
+    el.classList.toggle("active", selectedDevice === it.id);
+    const tEl = el.querySelector(".dc-title");
+    if (tEl.textContent !== it.title) tEl.textContent = it.title;
+    const rEl = el.querySelector(".dc-right");
+    if (rEl.textContent !== it.right) rEl.textContent = it.right;
+    rEl.style.color = it.rightColor;
+    const sEl = el.querySelector(".dev-card-sub");
+    if (sEl.textContent !== it.sub) sEl.textContent = it.sub;
+    el.querySelector(".mini-fill").style.width = it.pct.toFixed(0) + "%";
+    if (needReorder && fleetEl.children[idx] !== el) {
+      fleetEl.insertBefore(el, fleetEl.children[idx] || null);
+    }
+  });
+}
+
+document.getElementById("fleetStrip")?.addEventListener("click", (e) => {
+  const card = e.target.closest("[data-pick-device]");
+  if (card) pickDevice(card.dataset.pickDevice || "");
+});
+
 /* Sparkline */
 function drawSpark() {
   const svg = document.getElementById("spark");
+  if (!svg) return;
   const max = Math.max(1024, ...speedHistory);
   const w = 180, h = 42, step = w / (speedHistory.length - 1);
   const pts = speedHistory.map((v, i) => {
@@ -1328,73 +1099,148 @@ function drawSpark() {
   }).join(" ");
   const area = "0," + h + " " + pts + " " + w + "," + h;
   svg.innerHTML =
-    '<defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38bdf8" stop-opacity="0.45"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0.02"/></linearGradient></defs>' +
+    '<defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#22d3ee" stop-opacity="0.45"/><stop offset="100%" stop-color="#22d3ee" stop-opacity="0.02"/></linearGradient></defs>' +
     '<polygon points="' + area + '" fill="url(#sg)"/>' +
-    '<polyline points="' + pts + '" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+    '<polyline points="' + pts + '" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
 }
 
-/* Keyed DOM Reconciliation for Smooth 60fps Updates */
-const fleetNodes = new Map();
-const taskNodes = new Map();
+/* Main Render */
+function getScopedTasks() {
+  const devices = state.devices || [];
+  const tasks = [];
+  for (const d of devices) {
+    if (selectedDevice && d.device_id !== selectedDevice) continue;
+    const snap = (state.snapshots && state.snapshots[d.device_id]) || [];
+    for (const t of snap) tasks.push({ device: d, task: t });
+  }
+  return tasks;
+}
 
-function renderFleet(devices) {
+function render(pushSpark = false) {
+  const devices = state.devices || [];
+  if (selectedDevice && !devices.some(d => d.device_id === selectedDevice)) selectedDevice = "";
   const onlineCount = devices.filter(d => d.online).length;
-  const fleetEl = document.getElementById("fleetStrip");
-  const items = [
-    {
-      key: "__all__",
-      id: "",
-      title: "🌐 All Devices",
-      right: onlineCount + "/" + devices.length,
-      rightColor: "var(--green)",
-      sub: "Fleet overview",
-      pct: devices.length ? (onlineCount / devices.length) * 100 : 0,
-    },
-    ...devices.map(d => ({
-      key: d.device_id,
-      id: d.device_id,
-      title: (d.online ? "🟢 " : "🔴 ") + d.name,
-      right: d.device_id,
-      rightColor: "var(--muted)",
-      sub: fmtBytes(d.download_speed) + "/s · " + fmtBytes(d.free_bytes) + " free",
-      pct: d.total_bytes > 0 ? Math.min(100, Math.max(0, ((d.total_bytes - d.free_bytes) / d.total_bytes) * 100)) : 0,
-    })),
-  ];
 
-  const activeKeys = new Set(items.map(i => i.key));
-  for (const [k, node] of fleetNodes.entries()) {
-    if (!activeKeys.has(k)) { node.remove(); fleetNodes.delete(k); }
+  renderFleet(devices);
+
+  const topSub = document.getElementById("topSubLabel");
+  if (topSub) topSub.textContent = selectedDevice || ("All Devices (" + onlineCount + " online)");
+  const tDev = document.getElementById("termDevLabel");
+  if (tDev) tDev.textContent = targetDevice() || "offline";
+  const bOnline = document.getElementById("badgeOnline");
+  if (bOnline) bOnline.textContent = String(onlineCount);
+  updateTermPromptUi();
+
+  const scopedDevs = selectedDevice ? devices.filter(d => d.device_id === selectedDevice) : devices.filter(d => d.online);
+  const totalSpeed = scopedDevs.reduce((a, d) => a + Number(d.download_speed || 0), 0);
+  const totalActive = scopedDevs.reduce((a, d) => a + Number(d.num_active || 0), 0);
+  const totalWait = scopedDevs.reduce((a, d) => a + Number(d.num_waiting || 0), 0);
+  const totalFree = scopedDevs.reduce((a, d) => a + Number(d.free_bytes || 0), 0);
+
+  if (totalSpeed > peakSpeed) peakSpeed = totalSpeed;
+  if (pushSpark) {
+    speedHistory.push(totalSpeed);
+    if (speedHistory.length > 32) speedHistory.shift();
+  }
+  const avgSpeed = speedHistory.reduce((a, b) => a + b, 0) / speedHistory.length;
+
+  const kSpd = document.getElementById("kpiSpeed"); if (kSpd) kSpd.textContent = fmtBytes(totalSpeed) + "/s";
+  const kPk = document.getElementById("kpiPeakSub"); if (kPk) kPk.textContent = "Peak: " + fmtBytes(peakSpeed) + "/s · Avg: " + fmtBytes(avgSpeed) + "/s";
+  const kQ = document.getElementById("kpiQueue"); if (kQ) kQ.textContent = totalActive + " / " + totalWait;
+  const kQS = document.getElementById("kpiQueueSub"); if (kQS) kQS.textContent = onlineCount + " of " + devices.length + " online";
+  const kFr = document.getElementById("kpiFree"); if (kFr) kFr.textContent = scopedDevs.length ? fmtBytes(totalFree) : "--";
+  const kFrS = document.getElementById("kpiFreeSub"); if (kFrS) kFrS.textContent = selectedDevice || "All online devices";
+  const bDl = document.getElementById("badgeDownloads"); if (bDl) bDl.textContent = String(totalActive + totalWait);
+
+  drawSpark();
+  renderTasks();
+  renderFleetMatrix(devices);
+}
+
+function renderTasks() {
+  const container = document.getElementById("taskContainer");
+  if (!container) return;
+  let tasks = getScopedTasks();
+
+  if (!initialGidHandled && BOOT.gid && tasks.length > 0) {
+    initialGidHandled = true;
+    const match = tasks.find(x => x.task.gid === BOOT.gid);
+    if (match && (match.task.status === "complete" || match.task.status === "error" || match.task.status === "removed")) {
+      activeFilter = "all";
+      document.querySelectorAll("#statusFilterTabs .pill-tab").forEach(b => b.classList.toggle("active", b.dataset.filter === "all"));
+    }
   }
 
-  items.forEach((it, idx) => {
-    let el = fleetNodes.get(it.key);
-    if (!el) {
-      el = document.createElement("button");
-      el.className = "dev-card";
-      el.dataset.pickDevice = it.id;
-      el.innerHTML =
-        '<div class="dev-card-top"><span class="dc-title"></span><span class="dc-right" style="font-size:0.72rem;"></span></div>' +
-        '<div class="dev-card-sub"></div>' +
-        '<div class="mini-bar"><div class="mini-fill"></div></div>';
-      fleetNodes.set(it.key, el);
+  if (activeFilter === "active") tasks = tasks.filter(x => ["active","waiting","paused"].includes(x.task.status));
+  else if (activeFilter === "complete") tasks = tasks.filter(x => x.task.status === "complete");
+  else if (activeFilter === "error") tasks = tasks.filter(x => x.task.status === "error");
+
+  const q = (document.getElementById("taskSearchInput")?.value || "").trim().toLowerCase();
+  if (q) tasks = tasks.filter(x => (x.task.filename || "").toLowerCase().includes(q) || (x.task.gid || "").toLowerCase().includes(q));
+
+  const sortBy = document.getElementById("taskSortSelect")?.value || "status";
+  tasks.sort((a, b) => {
+    if (sortBy === "speed") return (b.task.download_speed || 0) - (a.task.download_speed || 0);
+    if (sortBy === "size") return (b.task.total_length || 0) - (a.task.total_length || 0);
+    if (sortBy === "name") return String(a.task.filename || "").localeCompare(String(b.task.filename || ""));
+    if (sortBy === "progress") {
+      const pa = a.task.total_length ? a.task.completed_length / a.task.total_length : 0;
+      const pb = b.task.total_length ? b.task.completed_length / b.task.total_length : 0;
+      return pb - pa;
     }
-    el.classList.toggle("active", selectedDevice === it.id);
-    el.querySelector(".dc-title").textContent = it.title;
-    const rightEl = el.querySelector(".dc-right");
-    rightEl.textContent = it.right;
-    rightEl.style.color = it.rightColor;
-    el.querySelector(".dev-card-sub").textContent = it.sub;
-    el.querySelector(".mini-fill").style.width = it.pct.toFixed(0) + "%";
-
-    const currentAtIdx = fleetEl.children[idx];
-    if (currentAtIdx !== el) fleetEl.insertBefore(el, currentAtIdx || null);
+    const order = { active: 0, waiting: 1, paused: 2, error: 3, complete: 4, removed: 5 };
+    return (order[a.task.status] ?? 9) - (order[b.task.status] ?? 9);
   });
-}
 
-document.getElementById("fleetStrip").addEventListener("click", (e) => {
-  const card = e.target.closest("[data-pick-device]");
-  if (card) pickDevice(card.dataset.pickDevice || "");
-});
+  if (tasks.length === 0) {
+    container.innerHTML = '<div class="card" style="text-align:center;color:var(--muted);padding:28px;">No matching tasks. Paste a URL above to start a download.</div>';
+    return;
+  }
+
+  if (taskViewMode === "table") {
+    container.innerHTML = '<div class="tbl-wrap"><table><thead><tr><th></th><th>Name</th><th>Device</th><th>Status</th><th>Progress</th><th>Speed</th><th>Actions</th></tr></thead><tbody>' +
+      tasks.map(({ device, task }) => {
+        const pct = task.total_length > 0 ? Math.min(100, (task.completed_length / task.total_length) * 100) : 0;
+        const key = device.device_id + ":" + task.gid;
+        return '<tr><td><input type="checkbox" data-sel-task="' + esc(key) + '" ' + (selectedTasks.has(key) ? "checked" : "") + '/></td>' +
+          '<td><b>' + esc(task.filename || task.gid) + '</b></td>' +
+          '<td class="mono">' + esc(device.device_id) + '</td>' +
+          '<td><span class="badge ' + esc(task.status) + '">' + esc(task.status) + '</span></td>' +
+          '<td class="num">' + pct.toFixed(1) + '% (' + fmtBytes(task.completed_length) + '/' + fmtBytes(task.total_length) + ')</td>' +
+          '<td class="num">' + fmtBytes(task.download_speed) + '/s</td>' +
+          '<td>' + buildTaskButtonsHtml(device.device_id, task) + '</td></tr>';
+      }).join("") + '</tbody></table></div>';
+    return;
+  }
+
+  container.innerHTML = tasks.map(({ device, task }) => {
+    const pct = task.total_length > 0 ? Math.min(100, (task.completed_length / task.total_length) * 100) : 0;
+    const rem = task.total_length > task.completed_length && task.download_speed > 0
+      ? Math.floor((task.total_length - task.completed_length) / task.download_speed) : null;
+    const key = device.device_id + ":" + task.gid;
+    return '<div class="task' + (selectedTasks.has(key) ? " selected" : "") + '">' +
+      '<div class="task-top">' +
+        '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+          '<input type="checkbox" data-sel-task="' + esc(key) + '" ' + (selectedTasks.has(key) ? "checked" : "") + '/>' +
+          '<div class="task-name">' + esc(task.filename || task.gid) + '</div>' +
+        '</div>' +
+        '<span class="badge ' + esc(task.status) + '">' + esc(task.status) + '</span>' +
+      '</div>' +
+      '<div class="pbar"><div class="pfill ' + esc(task.status) + '" style="width:' + pct.toFixed(1) + '%"></div></div>' +
+      '<div class="task-meta">' +
+        '<span>📱 ' + esc(device.device_id) + '</span>' +
+        '<span>📊 ' + pct.toFixed(1) + '%</span>' +
+        '<span>💾 ' + fmtBytes(task.completed_length) + ' / ' + fmtBytes(task.total_length) + '</span>' +
+        '<span>⚡ ' + fmtBytes(task.download_speed) + '/s</span>' +
+        '<span>⏱ ' + fmtEta(rem) + '</span>' +
+        '<span class="mono">🆔 ' + esc(task.gid) + '</span>' +
+      '</div>' +
+      '<div class="task-actions">' + buildTaskButtonsHtml(device.device_id, task) +
+        '<button class="btn sm" data-inspect-dev="' + esc(device.device_id) + '" data-inspect-gid="' + esc(task.gid) + '">🔍 Inspect</button>' +
+      '</div>' +
+    '</div>';
+  }).join("");
+}
 
 function buildTaskButtonsHtml(devId, task) {
   const d = esc(devId), g = esc(task.gid), fn = esc(task.filename || "");
@@ -1426,1111 +1272,655 @@ function buildTaskButtonsHtml(devId, task) {
   return "";
 }
 
-function render(pushSpark = false) {
-  const devices = state.devices || [];
-  if (selectedDevice && !devices.some(d => d.device_id === selectedDevice)) selectedDevice = "";
-  const onlineCount = devices.filter(d => d.online).length;
-
-  renderFleet(devices);
-
-  const scopedLabel = selectedDevice || ("All Devices (" + onlineCount + " online)");
-  document.getElementById("topSubLabel").textContent = scopedLabel;
-  document.getElementById("termDevLabel").textContent = targetDevice() || "offline";
-  updateTermPromptUi();
-
-  const scopedDevs = selectedDevice ? devices.filter(d => d.device_id === selectedDevice) : devices.filter(d => d.online);
-  const totalSpeed = scopedDevs.reduce((a, d) => a + Number(d.download_speed || 0), 0);
-  const totalActive = scopedDevs.reduce((a, d) => a + Number(d.num_active || 0), 0);
-  const totalWait = scopedDevs.reduce((a, d) => a + Number(d.num_waiting || 0), 0);
-  const totalFree = scopedDevs.reduce((a, d) => a + Number(d.free_bytes || 0), 0);
-
-  document.getElementById("kpiSpeed").textContent = fmtBytes(totalSpeed) + "/s";
-  document.getElementById("kpiQueue").textContent = totalActive + " / " + totalWait;
-  document.getElementById("kpiQueueSub").textContent = onlineCount + " of " + devices.length + " online";
-  document.getElementById("kpiFree").textContent = scopedDevs.length ? fmtBytes(totalFree) : "--";
-  document.getElementById("kpiFreeSub").textContent = selectedDevice || "All online devices";
-
-  if (pushSpark) {
-    speedHistory.push(totalSpeed);
-    if (speedHistory.length > 32) speedHistory.shift();
-  }
-  drawSpark();
-
-  const tasks = [];
-  for (const d of devices) {
-    if (selectedDevice && d.device_id !== selectedDevice) continue;
-    const snap = (state.snapshots && state.snapshots[d.device_id]) || [];
-    for (const t of snap) tasks.push({ device: d, task: t });
-  }
-
-  if (!initialGidHandled && BOOT.gid && tasks.length > 0) {
-    initialGidHandled = true;
-    const match = tasks.find(x => x.task.gid === BOOT.gid);
-    if (match && (match.task.status === "complete" || match.task.status === "error" || match.task.status === "removed")) {
-      activeFilter = "all";
-      document.querySelectorAll("#filterTabs .tab").forEach(t => t.classList.toggle("active", t.dataset.filter === "all"));
-    }
-  }
-
-  let cntOpen = 0, cntDone = 0, cntErr = 0;
-  for (const { task } of tasks) {
-    if (task.status === "active" || task.status === "waiting" || task.status === "paused") cntOpen++;
-    else if (task.status === "complete") cntDone++;
-    else if (task.status === "error" || task.status === "removed") cntErr++;
-  }
-  document.getElementById("cntOpen").textContent = String(cntOpen);
-  document.getElementById("cntAll").textContent = String(tasks.length);
-  document.getElementById("cntDone").textContent = String(cntDone);
-  document.getElementById("cntErr").textContent = String(cntErr);
-
-  const q = (document.getElementById("taskSearch").value || "").trim().toLowerCase();
-  const filtered = tasks.filter(({ device, task }) => {
-    if (activeFilter === "open" && !(task.status === "active" || task.status === "waiting" || task.status === "paused")) return false;
-    if (activeFilter === "done" && task.status !== "complete") return false;
-    if (activeFilter === "error" && !(task.status === "error" || task.status === "removed")) return false;
-    if (q) {
-      const hay = (task.filename + " " + task.gid + " " + device.device_id).toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-
-  const order = { active: 0, waiting: 1, paused: 2, error: 3, complete: 4, removed: 5 };
-  filtered.sort((a, b) => (order[a.task.status] ?? 9) - (order[b.task.status] ?? 9));
-
-  const cardsEl = document.getElementById("cards");
-  if (filtered.length === 0) {
-    for (const node of taskNodes.values()) node.remove();
-    taskNodes.clear();
-    if (!cardsEl.querySelector(".empty")) {
-      cardsEl.innerHTML = '<div class="empty">No downloads in this view. Paste a URL above to start downloading.</div>';
-    }
-    return;
-  }
-  const emptyEl = cardsEl.querySelector(".empty");
-  if (emptyEl) emptyEl.remove();
-
-  const seenKeys = new Set();
-  filtered.forEach(({ device, task }, idx) => {
-    const key = device.device_id + ":" + task.gid;
-    seenKeys.add(key);
-    const pct = task.total_length > 0
-      ? Math.min(100, Math.max(0, (task.completed_length / task.total_length) * 100))
-      : (task.status === "complete" ? 100 : 0);
-    const eta = (task.status === "active" && task.download_speed > 0 && task.total_length > 0)
-      ? fmtEta(Math.floor(Math.max(0, task.total_length - task.completed_length) / task.download_speed))
-      : "--";
-
-    let el = taskNodes.get(key);
-    if (!el) {
-      el = document.createElement("div");
-      el.className = "task entering" + (BOOT.gid && BOOT.gid === task.gid ? " highlight" : "");
-      el.dataset.taskKey = key;
-      el.innerHTML =
-        '<div class="task-head"><div class="task-name"></div><span class="badge"></span></div>' +
-        '<div class="bar-track"><div class="bar-fill"></div></div>' +
-        '<div class="meta"></div>' +
-        '<div class="task-err" style="display:none;"></div>' +
-        '<div class="task-btns"></div>';
-      taskNodes.set(key, el);
-      setTimeout(() => el && el.classList.remove("entering"), 320);
-    }
-
-    el.querySelector(".task-name").textContent = task.filename || ("download-" + task.gid.slice(0, 8));
-    const badge = el.querySelector(".badge");
-    badge.className = "badge b-" + task.status;
-    badge.textContent = task.status;
-
-    const fill = el.querySelector(".bar-fill");
-    fill.className = "bar-fill " + task.status;
-    fill.style.width = pct.toFixed(1) + "%";
-
-    el.querySelector(".meta").innerHTML =
-      '<span><b>' + pct.toFixed(1) + '%</b></span>' +
-      '<span>' + fmtBytes(task.completed_length) + ' / ' + (task.total_length > 0 ? fmtBytes(task.total_length) : "?") + '</span>' +
-      (task.status === "active" ? '<span>⚡ <b>' + fmtBytes(task.download_speed) + '/s</b></span><span>⏱ ' + eta + '</span><span>🔌 ' + esc(task.connections) + '</span>' : '') +
-      '<span>📱 ' + esc(device.device_id) + '</span>';
-
-    const errEl = el.querySelector(".task-err");
-    if (task.status === "error" && task.error_message) {
-      errEl.style.display = "block";
-      errEl.textContent = "⚠ " + task.error_message;
-    } else {
-      errEl.style.display = "none";
-    }
-
-    const btnsEl = el.querySelector(".task-btns");
-    if (el.dataset.renderedStatus !== task.status) {
-      el.dataset.renderedStatus = task.status;
-      btnsEl.innerHTML = buildTaskButtonsHtml(device.device_id, task);
-      btnsEl.style.display = btnsEl.innerHTML ? "flex" : "none";
-    }
-
-    const cur = cardsEl.children[idx];
-    if (cur !== el) cardsEl.insertBefore(el, cur || null);
-  });
-
-  for (const [k, node] of taskNodes.entries()) {
-    if (!seenKeys.has(k)) { node.remove(); taskNodes.delete(k); }
-  }
-}
-
-document.getElementById("cards").addEventListener("click", (e) => {
-  const btn = e.target.closest("[data-op]");
-  if (!btn) return;
-  const op = btn.dataset.op, dev = btn.dataset.dev, gid = btn.dataset.gid;
-  if (op === "pause" || op === "resume") taskOp(op, dev, gid, false);
-  else if (op === "stop") taskOp("cancel", dev, gid, false);
-  else if (op === "delete") taskOp("cancel", dev, gid, true);
-  else if (op === "link") {
-    const snap = (state.snapshots && state.snapshots[dev]) || [];
-    const liveTask = snap.find(t => t.gid === gid);
-    openUpdateLink(dev, gid, (liveTask && liveTask.filename) || btn.dataset.name || "");
-  }
-  else if (op === "limit") openTaskLimit(dev, gid);
-  else if (op === "top") moveTop(dev, gid);
-});
-
-document.getElementById("taskSearch").addEventListener("input", () => render());
-
-function pickDevice(id) {
-  selectedDevice = id;
-  speedHistory = new Array(32).fill(0);
-  render(true);
-  if (activeView === "files") { currentSubdir = ""; loadFiles(0); }
-  if (activeView === "device") { loadDeviceHealth(); loadSchedules(); }
-  if (activeView === "terminal") { loadShellJobs(); }
-}
-
-document.getElementById("filterTabs").addEventListener("click", (e) => {
-  const btn = e.target.closest(".tab");
-  if (!btn) return;
-  document.querySelectorAll("#filterTabs .tab").forEach(t => t.classList.remove("active"));
-  btn.classList.add("active");
-  activeFilter = btn.dataset.filter;
-  render();
-});
-
-async function taskOp(action, deviceId, gid, deletePartial) {
+async function handleTaskOp(op, dev, gid, name) {
   try {
-    await apiAction({ action, device_id: deviceId, gid, delete_partial: !!deletePartial });
-    toast(action + " sent");
+    if (op === "pause" || op === "resume") {
+      await apiAction({ action: op, device_id: dev, gid });
+      toast(op + " sent");
+    } else if (op === "stop" || op === "delete") {
+      await apiAction({ action: "cancel", device_id: dev, gid, delete_partial: op === "delete" });
+      toast(op === "delete" ? "Deleted partial" : "Stopped");
+    } else if (op === "top") {
+      await apiAction({ action: "exec_tool", device_id: dev, tool: "aria2_top", args: { gid } });
+      toast("Moved to top");
+    } else if (op === "limit") {
+      const lim = prompt("Speed limit for " + gid + " (e.g. 2M, 500K, 0):", "2M");
+      if (lim === null) return;
+      await apiAction({ action: "exec_tool", device_id: dev, tool: "aria2_task_limit", args: { gid, limit: lim } });
+      toast("Limit updated");
+    } else if (op === "link") {
+      const url = prompt("New mirror/download URL for " + (name || gid) + ":");
+      if (!url) return;
+      await apiAction({ action: "update_url", device_id: dev, gid, url });
+      toast("Link updated");
+    }
     fetchState();
   } catch (err) { toast("Error: " + err.message); }
 }
-async function batchAction(action) {
-  const dev = targetDevice();
-  if (!dev) return toast("No online device");
-  try { await apiAction({ action, device_id: dev }); toast(action + " sent"); fetchState(); }
-  catch (err) { toast("Error: " + err.message); }
-}
-async function runDeviceTool(tool, args = {}) {
-  try {
-    const d = await execTool(tool, args);
-    toast(d.ok ? (d.message || tool + " OK") : ("Error: " + (d.error || "Failed")));
-    return d;
-  } catch (err) { toast("Error: " + err.message); return null; }
-}
-async function updateSelectedDevice() {
-  const dev = targetDevice();
-  if (!dev) return toast("No online device");
-  try {
-    toast("Updating " + dev + "…");
-    const res = await apiAction({ action: "self_update", device_id: dev });
-    const d = res.data || {};
-    toast(d.updated ? ("Updated " + dev + " — restarting!") : (d.message || "Already up to date"));
-  } catch (err) { toast("Update failed: " + err.message); }
-}
 
-function openTaskLimit(deviceId, gid) {
-  openPromptModal("🎚 Task Speed Limit", "e.g. 2M, 500K, or 0 for unlimited", "2M", async (limit) => {
-    const res = await apiAction({ action: "exec_tool", device_id: deviceId, tool: "aria2_task_limit", args: { gid, limit } });
-    toast(res.ok ? "Speed limit set to " + limit : (res.error || "Failed"));
-  });
-}
-async function moveTop(deviceId, gid) {
-  try {
-    await apiAction({ action: "exec_tool", device_id: deviceId, tool: "aria2_top", args: { gid } });
-    toast("Moved to front of queue");
-  } catch (err) { toast(err.message); }
-}
-function openGlobalLimitModal() {
-  openPromptModal("🚦 Global Download Limit", "e.g. 5M, 1M, or 0 for unlimited", "0", async (download_limit) => {
-    await runDeviceTool("aria2_global_limits", { download_limit });
-  });
-}
-function openBatchModal() {
-  openTextareaModal("📋 Batch Queue URLs", "Paste multiple links (one per line):", async (text) => {
-    const urls = text.split(/\\s+/).map(s => s.trim()).filter(s => /^(https?:|ftp:|magnet:)/i.test(s));
-    const dev = targetDevice();
-    if (!dev) throw new Error("No online device");
-    if (urls.length === 0) throw new Error("No valid URLs found");
-    for (const url of urls) await apiAction({ action: "queue_download", device_id: dev, url });
-    toast("Queued " + urls.length + " link(s)");
-    fetchState();
-  });
-}
-
-document.getElementById("addForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const urlEl = document.getElementById("addUrl");
-  const nameEl = document.getElementById("addName");
-  const url = urlEl.value.trim();
-  const filename = nameEl.value.trim();
-  const dev = targetDevice();
-  if (!url) return;
-  if (!dev) return toast("No online device");
-  try {
-    await apiAction({ action: "queue_download", device_id: dev, url, ...(filename ? { filename } : {}) });
-    urlEl.value = "";
-    nameEl.value = "";
-    toast("Queued on " + dev);
-    fetchState();
-  } catch (err) { toast("Queue failed: " + err.message); }
+document.getElementById("taskContainer")?.addEventListener("click", (e) => {
+  const sel = e.target.closest("[data-sel-task]");
+  if (sel) {
+    const k = sel.dataset.selTask;
+    if (sel.checked) selectedTasks.add(k); else selectedTasks.delete(k);
+    updateBatchBar();
+    return;
+  }
+  const opBtn = e.target.closest("[data-op]");
+  if (opBtn) {
+    handleTaskOp(opBtn.dataset.op, opBtn.dataset.dev, opBtn.dataset.gid, opBtn.dataset.name);
+    return;
+  }
+  const insp = e.target.closest("[data-inspect-gid]");
+  if (insp) openTaskInspector(insp.dataset.inspectDev, insp.dataset.inspectGid);
 });
 
-/* =========================================================
-   WINDOWS TERMINAL-STYLE MULTI-TAB CLI ENGINE
-   ========================================================= */
-const COMMON_CMDS = [
-  "ls -la", "ls -la --color=always", "cd ~/remote-download-manager", "pwd", "df -h", "free -h",
-  "git status -sb", "git log -n 5 --oneline", "git pull --ff-only",
-  "pgrep -af aria2c", "tail -n 30 ~/remote-download-manager/logs/bot.log",
-  "tail -n 30 ~/remote-download-manager/logs/aria2.log", "ip -4 -br addr",
-  "python3 --version", "clear", "help", "history"
-];
-let termHistory = [];
-try { termHistory = JSON.parse(localStorage.getItem("rdm_term_hist") || "[]").slice(0, 80); } catch {}
-let termHistIdx = -1;
-let termTabCounter = 1;
-let termTabs = [
-  { id: "t1", title: "bash", cwd: "~", entries: [], lastOut: "", lastRc: 0, lastMs: 0, running: false }
-];
-let activeTermTabId = "t1";
+function updateBatchBar() {
+  const bar = document.getElementById("batchTaskBar");
+  if (!bar) return;
+  bar.style.display = selectedTasks.size > 0 ? "flex" : "none";
+  const lbl = document.getElementById("batchCountLbl");
+  if (lbl) lbl.textContent = selectedTasks.size + " selected";
+}
 
-function activeTermTab() {
-  return termTabs.find(t => t.id === activeTermTabId) || termTabs[0];
+function openTaskInspector(dev, gid) {
+  const task = ((state.snapshots && state.snapshots[dev]) || []).find(t => t.gid === gid);
+  if (!task) return;
+  document.getElementById("drawerTitle").textContent = "Task Inspector";
+  document.getElementById("drawerBody").innerHTML =
+    '<div class="stat-tile" style="margin-bottom:10px;"><div class="stat-tile-k">Filename</div><div class="stat-tile-v">' + esc(task.filename) + '</div></div>' +
+    '<div class="stat-tile" style="margin-bottom:10px;"><div class="stat-tile-k">Path</div><div class="stat-tile-v mono" style="font-size:0.78rem;">' + esc(task.file_path || task.dir_path) + '</div></div>' +
+    '<div class="stat-tile" style="margin-bottom:10px;"><div class="stat-tile-k">GID / Connections</div><div class="stat-tile-v mono">' + esc(task.gid) + ' · ' + (task.connections || 0) + ' conns</div></div>' +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+      '<button class="btn sm" onclick="navigator.clipboard?.writeText(\\'' + esc(task.gid) + '\\');toast(\\'Copied GID\\')">Copy GID</button>' +
+      '<button class="btn sm" onclick="navigator.clipboard?.writeText(\\'' + esc(task.file_path || "") + '\\');toast(\\'Copied Path\\')">Copy Path</button>' +
+    '</div>';
+  document.getElementById("inspectorDrawer").classList.add("open");
 }
-function saveTermHistory(cmd) {
-  termHistory = [cmd, ...termHistory.filter(c => c !== cmd)].slice(0, 80);
-  try { localStorage.setItem("rdm_term_hist", JSON.stringify(termHistory)); } catch {}
-}
+
+/* =========================================================
+   WINDOWS TERMINAL MULTI-TAB CLI
+   ========================================================= */
+let termTabs = [{ id: 1, title: "Termux 1", cwd: "~", lines: ["Remote Termux Shell ready."], history: [], histIdx: -1 }];
+let activeTermId = 1;
+let nextTermId = 2;
+
+const KNOWN_CMDS = ["ls", "cd", "pwd", "df -h", "free -h", "ps aux", "ip a", "uptime", "uname -a", "aria2c --version", "cat ", "tail -n 50 ", "mkdir ", "rm ", "mv ", "cp ", "curl -I ", "ping -c 4 "];
 
 function ansiToHtml(raw) {
-  const text = String(raw ?? "");
-  const re = /\\x1b\\[([0-9;]*)m/g;
-  let out = "", last = 0, m;
-  let openSpan = false;
-  let classes = [];
-  while ((m = re.exec(text)) !== null) {
-    out += esc(text.slice(last, m.index));
-    last = re.lastIndex;
-    const codes = (m[1] || "0").split(";").map(Number);
-    for (const c of codes) {
-      if (c === 0) classes = [];
-      else if (c === 1) classes.push("a-b");
-      else if (c === 2) classes.push("a-dim");
-      else if (c === 4) classes.push("a-u");
-      else if ((c >= 30 && c <= 37) || (c >= 90 && c <= 97)) {
-        classes = classes.filter(k => !/^a-(3|9)[0-7]$/.test(k));
-        classes.push("a-" + c);
-      }
+  const s = esc(raw);
+  let openSpans = 0;
+  const out = s.replace(/\\x1b\\[([0-9;]*)m/g, (_, codes) => {
+    if (!codes || codes === "0") {
+      const close = "</span>".repeat(openSpans);
+      openSpans = 0;
+      return close;
     }
-    if (openSpan) { out += "</span>"; openSpan = false; }
-    if (classes.length) { out += '<span class="' + classes.join(" ") + '">'; openSpan = true; }
-  }
-  out += esc(text.slice(last));
-  if (openSpan) out += "</span>";
-  return out;
+    const cls = codes.split(";").map(c => {
+      if (c === "1") return "a-b";
+      if (c === "2") return "a-d";
+      if (c === "3") return "a-i";
+      if (c === "4") return "a-u";
+      if (/^3[0-7]$/.test(c)) return "a-" + c;
+      return "";
+    }).filter(Boolean).join(" ");
+    if (!cls) return "";
+    openSpans++;
+    return '<span class="' + cls + '">';
+  });
+  return out + "</span>".repeat(openSpans);
 }
 
 function renderTermTabs() {
-  const bar = document.getElementById("wtTabs");
-  bar.innerHTML = termTabs.map(t =>
-    '<div class="wt-tab ' + (t.id === activeTermTabId ? "active" : "") + '" data-wt-tab="' + esc(t.id) + '">' +
-      '<span class="wt-tab-dot" style="background:' + (t.running ? "var(--amber)" : "var(--accent)") + '"></span>' +
-      '<span>' + esc(t.title) + ' — ' + esc(t.cwd === "~" ? "~" : t.cwd.split("/").pop() || "/") + '</span>' +
-      (termTabs.length > 1 ? '<button class="wt-tab-close" data-wt-close="' + esc(t.id) + '" title="Close Tab">×</button>' : '') +
-    '</div>'
+  const el = document.getElementById("termTabs");
+  if (!el) return;
+  el.innerHTML = termTabs.map(t =>
+    '<button class="wt-tab' + (t.id === activeTermId ? " active" : "") + '" data-term-id="' + t.id + '">' +
+    '<span>' + esc(t.title) + '</span>' +
+    (termTabs.length > 1 ? '<span data-term-close="' + t.id + '" style="opacity:0.6;margin-left:4px;">✕</span>' : '') +
+    '</button>'
   ).join("");
+  const b = document.getElementById("badgeTabs");
+  if (b) b.textContent = String(termTabs.length);
 }
 
-document.getElementById("wtTabs").addEventListener("click", (e) => {
-  const closeBtn = e.target.closest("[data-wt-close]");
-  if (closeBtn) {
-    e.stopPropagation();
-    closeTermTab(closeBtn.dataset.wtClose);
-    return;
-  }
-  const tabEl = e.target.closest("[data-wt-tab]");
-  if (tabEl) {
-    activeTermTabId = tabEl.dataset.wtTab;
-    renderTermCanvas();
-    focusTermInput();
-  }
-});
-
-function createTermTab() {
-  if (termTabs.length >= 6) return toast("Max 6 terminal tabs");
-  termTabCounter++;
-  const id = "t" + termTabCounter;
-  termTabs.push({ id, title: "bash #" + termTabCounter, cwd: "~", entries: [], lastOut: "", lastRc: 0, lastMs: 0, running: false });
-  activeTermTabId = id;
-  renderTermCanvas();
-  focusTermInput();
-}
-function closeTermTab(id) {
-  if (termTabs.length <= 1) return;
-  const idx = termTabs.findIndex(t => t.id === id);
-  termTabs = termTabs.filter(t => t.id !== id);
-  if (activeTermTabId === id) activeTermTabId = termTabs[Math.max(0, idx - 1)].id;
-  renderTermCanvas();
-}
+function getActiveTerm() { return termTabs.find(t => t.id === activeTermId) || termTabs[0]; }
 
 function updateTermPromptUi() {
-  const tab = activeTermTab();
-  const dev = targetDevice() || "offline";
-  const cwd = tab ? tab.cwd : "~";
-  document.getElementById("termPromptPrefix").innerHTML =
-    '<span class="wt-p-user">termux</span>@<span class="wt-p-host">' + esc(dev) + '</span>:<span class="wt-p-cwd">' + esc(cwd) + '</span>$';
-  document.getElementById("termStatusRight").textContent =
-    (tab.running ? "Running… · " : "") + "exit " + tab.lastRc + " · " + tab.lastMs + "ms · cwd: " + cwd;
+  const tab = getActiveTerm();
+  const lbl = document.getElementById("termPromptLbl");
+  if (lbl && tab) lbl.textContent = "termux@" + (targetDevice() || "offline") + ":" + (tab.cwd || "~") + "$";
 }
 
 function renderTermCanvas() {
-  renderTermTabs();
-  updateTermPromptUi();
-  const tab = activeTermTab();
-  const box = document.getElementById("termOutput");
-  const banner = '<div class="wt-banner">RDM Windows-Style Termux Shell [v2.0] — Type <b>help</b> for shortcuts, <b>Tab</b> to autocomplete, <b>Ctrl+L</b> to clear.</div>';
-  if (!tab.entries.length) {
-    box.innerHTML = banner;
-  } else {
-    box.innerHTML = banner + tab.entries.map(en => {
-      const rcClass = en.rc === 0 ? "wt-rc-ok" : "wt-rc-bad";
-      return '<div class="wt-entry">' +
-        '<div class="wt-cmd-line">' +
-          '<span><span class="wt-p-user">termux</span>@<span class="wt-p-host">' + esc(en.dev) + '</span>:<span class="wt-p-cwd">' + esc(en.cwd) + '</span>$</span>' +
-          '<span class="wt-p-cmd">' + esc(en.cmd) + '</span>' +
-        '</div>' +
-        (en.outHtml ? '<div class="wt-out">' + en.outHtml + '</div>' : '') +
-        (en.errHtml ? '<div class="wt-err">' + en.errHtml + '</div>' : '') +
-        '<div class="wt-meta"><span class="' + rcClass + '">exit ' + esc(en.rc) + '</span><span>' + esc(en.ms) + ' ms</span></div>' +
-      '</div>';
-    }).join("");
-  }
-  box.scrollTop = box.scrollHeight;
+  const canvas = document.getElementById("termCanvas");
+  const tab = getActiveTerm();
+  if (!canvas || !tab) return;
+  const q = (document.getElementById("termFindInput")?.value || "").trim().toLowerCase();
+  const lines = q ? tab.lines.filter(l => l.toLowerCase().includes(q)) : tab.lines;
+  canvas.style.fontSize = termFontSize + "px";
+  canvas.classList.toggle("nowrap", !termWrap);
+  canvas.innerHTML = lines.map(l => ansiToHtml(l)).join("<br>");
+  canvas.scrollTop = canvas.scrollHeight;
 }
 
-function focusTermInput() {
-  const inp = document.getElementById("termInput");
-  if (inp) inp.focus();
-}
-function toggleTermMaximize() {
-  const win = document.getElementById("wtWindow");
-  const max = win.classList.toggle("maximized");
-  document.getElementById("wtMaxBtn").textContent = max ? "🗗" : "⛶";
+function createTermTab() {
+  const id = nextTermId++;
+  termTabs.push({ id, title: "Termux " + id, cwd: "~", lines: ["Session #" + id + " opened."], history: [], histIdx: -1 });
+  activeTermId = id;
+  renderTermTabs();
+  renderTermCanvas();
+  updateTermPromptUi();
   focusTermInput();
 }
 
-function appendTermEntry(tab, dev, cmd, res) {
-  const cwdUsed = tab.cwd || "~";
-  if (res.cwd) tab.cwd = res.cwd;
-  const rc = res.returncode ?? (res.ok ? 0 : -1);
-  const out = (res.stdout || "").replace(/\\s+$/, "");
-  const err = (res.stderr || "").replace(/\\s+$/, "");
-  const errMsg = !res.ok && !out && !err ? (res.error || "Failed") : "";
-  tab.lastOut = [out, err, errMsg].filter(Boolean).join("\\n");
-  tab.lastRc = rc;
-  tab.lastMs = res.duration_ms ?? 0;
-  tab.entries.push({
-    dev,
-    cwd: cwdUsed,
-    cmd,
-    outHtml: out ? ansiToHtml(out) : "",
-    errHtml: [err, errMsg].filter(Boolean).map(ansiToHtml).join("\\n"),
-    rc,
-    ms: tab.lastMs,
-  });
-  if (tab.entries.length > 120) tab.entries.shift();
-  if (tab.id === activeTermTabId) renderTermCanvas();
-}
-
-async function runTermCmd(cmd) {
-  const tab = activeTermTab();
-  if (cmd === "clear" || cmd === "cls") { clearTerm(); return; }
-  if (cmd === "help") {
-    appendTermEntry(tab, targetDevice() || "local", cmd, {
-      ok: true, returncode: 0, duration_ms: 0,
-      stdout: "Shortcuts:\\n  Tab         Autocomplete command\\n  Up / Down   Command history\\n  Ctrl+L      Clear terminal\\n  Ctrl+C      Cancel input\\n  Ctrl+Enter  Run as background job (shell_bg)\\nBuilt-ins: clear, cls, history, help"
-    });
-    return;
-  }
-  if (cmd === "history") {
-    appendTermEntry(tab, targetDevice() || "local", cmd, {
-      ok: true, returncode: 0, duration_ms: 0,
-      stdout: termHistory.slice(0, 25).map((h, i) => "  " + String(i + 1).padStart(2, " ") + "  " + h).join("\\n") || "(empty)"
-    });
-    return;
-  }
-
-  const dev = targetDevice();
-  if (!dev) return toast("No online device");
-  const timeout = Number(document.getElementById("termTimeout").value || 45);
-  const btn = document.getElementById("termRunBtn");
-  tab.running = true;
-  btn.disabled = true;
-  btn.textContent = "⏳…";
-  renderTermTabs();
-  updateTermPromptUi();
-  try {
-    const res = await apiAction({
-      action: "shell_exec",
-      device_id: dev,
-      command: cmd,
-      cwd: tab.cwd || "~",
-      timeout,
-    });
-    appendTermEntry(tab, dev, cmd, res.data || res);
-  } catch (err) {
-    appendTermEntry(tab, dev, cmd, { ok: false, returncode: -1, error: err.message });
-  } finally {
-    tab.running = false;
-    btn.disabled = false;
-    btn.textContent = "▶ Run";
-    renderTermTabs();
-    updateTermPromptUi();
-  }
-}
-
-async function runTermBg() {
-  const inp = document.getElementById("termInput");
-  const cmd = inp.value.trim();
-  if (!cmd) return toast("Enter a command first");
-  saveTermHistory(cmd);
-  inp.value = "";
-  updateTermSuggest();
-  const tab = activeTermTab();
-  const d = await runDeviceTool("shell_bg", { command: cmd, cwd: tab.cwd || "~" });
-  if (d && d.ok) loadShellJobs();
-}
-
-async function loadShellJobs() {
-  try {
-    const d = await execTool("shell_jobs");
-    const jobs = d.jobs || [];
-    const el = document.getElementById("shellJobsList");
-    if (jobs.length === 0) { el.textContent = "No background jobs yet."; return; }
-    el.innerHTML = jobs.map(j => {
-      const badge = j.running ? '<span class="badge b-active">Running</span>' : (j.returncode === 0 ? '<span class="badge b-complete">Done</span>' : '<span class="badge b-error">Exit ' + esc(j.returncode) + '</span>');
-      return '<div class="file-row">' +
-        '<div><div class="file-name"><code>' + esc(j.job_id) + '</code> ' + esc(j.command) + '</div><div class="file-sub">PID ' + esc(j.pid) + '</div></div>' +
-        '<div class="input-row" style="flex:0 0 auto;">' + badge +
-          '<button class="btn sm" data-job-view="' + esc(j.job_id) + '">📄 Output</button>' +
-          (j.running ? '<button class="btn sm danger" data-job-kill="' + esc(j.job_id) + '">🛑 Kill</button>' : '') +
-        '</div></div>';
-    }).join("");
-  } catch {}
-}
-document.getElementById("shellJobsList").addEventListener("click", (e) => {
-  const v = e.target.closest("[data-job-view]");
-  if (v) return viewShellJob(v.dataset.jobView);
-  const k = e.target.closest("[data-job-kill]");
-  if (k) return killShellJob(k.dataset.jobKill);
-});
-async function viewShellJob(jobId) {
-  try {
-    const d = await execTool("shell_job", { job_id: jobId });
-    if (d.ok && d.job) {
-      openInfoModal("🧵 Job " + jobId + (d.job.running ? " (Running)" : " (Exit " + d.job.returncode + ")"), d.job.output || "(no output yet)");
-    }
-  } catch (e) { toast(e.message); }
-}
-async function killShellJob(jobId) {
-  await runDeviceTool("shell_kill", { job_id: jobId });
-  loadShellJobs();
-}
-async function resetTermCwd() {
-  const tab = activeTermTab();
-  tab.cwd = "~";
-  renderTermCanvas();
-  await runDeviceTool("shell_reset");
-}
-function runPreset(cmd) {
-  saveTermHistory(cmd);
-  termHistIdx = -1;
-  const inp = document.getElementById("termInput");
-  if (inp) inp.value = "";
-  updateTermSuggest();
-  runTermCmd(cmd);
-}
-function clearTerm() {
-  const tab = activeTermTab();
-  tab.entries = [];
-  tab.lastOut = "";
-  renderTermCanvas();
-}
-async function copyLastTerm() {
-  const tab = activeTermTab();
-  if (!tab.lastOut) return toast("Nothing to copy");
-  try { await navigator.clipboard.writeText(tab.lastOut); toast("Copied output"); } catch { toast("Copy failed"); }
-}
+function focusTermInput() { document.getElementById("termInput")?.focus(); }
 
 function getAutocompleteMatch(val) {
   if (!val) return "";
-  const pool = [...termHistory, ...COMMON_CMDS];
-  return pool.find(c => c.startsWith(val) && c !== val) || "";
-}
-function updateTermSuggest() {
-  const inp = document.getElementById("termInput");
-  const sug = document.getElementById("termSuggest");
-  const val = inp ? inp.value : "";
-  const match = (!inp || inp.scrollLeft > 0) ? "" : getAutocompleteMatch(val);
-  if (!match) { sug.innerHTML = ""; return; }
-  sug.innerHTML = '<span style="visibility:hidden;">' + esc(val) + '</span>' + esc(match.slice(val.length));
+  return KNOWN_CMDS.find(c => c.startsWith(val) && c !== val) || "";
 }
 
-document.getElementById("termForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const inp = document.getElementById("termInput");
-  const cmd = inp.value.trim();
+async function runShellCommand(cmdOverride, isBg = false) {
+  const input = document.getElementById("termInput");
+  const cmd = (cmdOverride ?? (input ? input.value : "")).trim();
   if (!cmd) return;
-  saveTermHistory(cmd);
-  termHistIdx = -1;
-  inp.value = "";
-  updateTermSuggest();
-  runTermCmd(cmd);
-});
-document.getElementById("termInput").addEventListener("input", updateTermSuggest);
-document.getElementById("termInput").addEventListener("keydown", (e) => {
-  if (e.key === "Tab") {
-    const match = getAutocompleteMatch(e.target.value);
-    if (match) { e.preventDefault(); e.target.value = match; updateTermSuggest(); }
-  } else if (e.key === "ArrowUp") {
-    e.preventDefault();
-    if (termHistIdx + 1 < termHistory.length) { termHistIdx++; e.target.value = termHistory[termHistIdx]; updateTermSuggest(); }
-  } else if (e.key === "ArrowDown") {
-    e.preventDefault();
-    if (termHistIdx > 0) { termHistIdx--; e.target.value = termHistory[termHistIdx]; }
-    else { termHistIdx = -1; e.target.value = ""; }
-    updateTermSuggest();
-  } else if (e.ctrlKey && e.key.toLowerCase() === "l") {
-    e.preventDefault(); clearTerm();
-  } else if (e.ctrlKey && e.key.toLowerCase() === "c") {
-    e.preventDefault();
-    e.target.value = "";
-    updateTermSuggest();
-    toast("^C");
-  } else if (e.ctrlKey && e.key === "Enter") {
-    e.preventDefault();
-    runTermBg();
+  if (!cmdOverride && input) input.value = "";
+
+  const tab = getActiveTerm();
+  tab.history.unshift(cmd);
+  if (tab.history.length > 60) tab.history.pop();
+  tab.histIdx = -1;
+  tab.lines.push("\\x1b[1;36m" + (tab.cwd || "~") + " $ " + cmd + "\\x1b[0m");
+  renderTermCanvas();
+
+  if (cmd.startsWith("cd ")) {
+    const next = cmd.slice(3).trim();
+    tab.cwd = next === "~" || next.startsWith("/") ? next : ((tab.cwd || "~") + "/" + next).replace(/\\/+/g, "/");
+    updateTermPromptUi();
+    tab.lines.push("cwd -> " + tab.cwd);
+    renderTermCanvas();
+    return;
+  }
+
+  const targets = termBroadcast
+    ? (state.devices || []).filter(d => d.online).map(d => d.device_id)
+    : [targetDevice()].filter(Boolean);
+  if (targets.length === 0) {
+    tab.lines.push("\\x1b[31mNo online device selected.\\x1b[0m");
+    renderTermCanvas();
+    return;
+  }
+
+  const timeout = Number(document.getElementById("termTimeoutSelect")?.value || 60);
+  for (const dev of targets) {
+    try {
+      if (isBg) {
+        const res = await apiAction({ action: "exec_tool", device_id: dev, tool: "shell_bg", args: { command: cmd, cwd: tab.cwd || "~" } });
+        tab.lines.push("[" + dev + "] BG job started: " + JSON.stringify(res.data || res));
+      } else {
+        const res = await apiAction({ action: "shell_exec", device_id: dev, command: cmd, cwd: tab.cwd || "~", timeout });
+        const d = res.data || res;
+        if (d.stdout) tab.lines.push("[" + dev + "]\\n" + d.stdout);
+        if (d.stderr) tab.lines.push("\\x1b[31m[" + dev + " stderr] " + d.stderr + "\\x1b[0m");
+        if (!d.stdout && !d.stderr) tab.lines.push("[" + dev + "] (exit " + (d.exit_code ?? 0) + ")");
+      }
+    } catch (err) {
+      tab.lines.push("\\x1b[31m[" + dev + "] Error: " + err.message + "\\x1b[0m");
+    }
+  }
+  renderTermCanvas();
+}
+
+renderTermTabs();
+renderTermCanvas();
+
+document.getElementById("termTabs")?.addEventListener("click", (e) => {
+  const close = e.target.closest("[data-term-close]");
+  if (close) {
+    const id = Number(close.dataset.termClose);
+    termTabs = termTabs.filter(t => t.id !== id);
+    if (activeTermId === id) activeTermId = termTabs[0].id;
+    renderTermTabs(); renderTermCanvas(); updateTermPromptUi();
+    return;
+  }
+  const tab = e.target.closest("[data-term-id]");
+  if (tab) {
+    activeTermId = Number(tab.dataset.termId);
+    renderTermTabs(); renderTermCanvas(); updateTermPromptUi();
   }
 });
-renderTermCanvas();
+
+document.getElementById("termInput")?.addEventListener("keydown", (e) => {
+  const tab = getActiveTerm();
+  if (e.key === "Enter") { e.preventDefault(); runShellCommand(); }
+  else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    if (tab.histIdx + 1 < tab.history.length) { tab.histIdx++; e.target.value = tab.history[tab.histIdx]; }
+  } else if (e.key === "ArrowDown") {
+    e.preventDefault();
+    if (tab.histIdx > 0) { tab.histIdx--; e.target.value = tab.history[tab.histIdx]; }
+    else { tab.histIdx = -1; e.target.value = ""; }
+  } else if (e.key === "Tab") {
+    e.preventDefault();
+    const m = getAutocompleteMatch(e.target.value);
+    if (m) e.target.value = m;
+  }
+});
+
+document.getElementById("termMacros")?.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-macro]");
+  if (b) runShellCommand(b.dataset.macro);
+});
 
 /* =========================================================
    STORAGE EXPLORER
    ========================================================= */
 function renderBreadcrumbs() {
-  const box = document.getElementById("fileBreadcrumbs");
+  const el = document.getElementById("fileBreadcrumbs");
+  if (!el) return;
   const parts = currentSubdir ? currentSubdir.split("/").filter(Boolean) : [];
-  let html = '<button class="crumb" data-subdir="">🏠 Root</button>';
   let acc = "";
+  let html = '<button class="crumb" data-crumb="">🏠 Root</button>';
   for (const p of parts) {
     acc = acc ? acc + "/" + p : p;
-    html += '<span style="color:var(--muted);">/</span><button class="crumb" data-subdir="' + esc(acc) + '">' + esc(p) + '</button>';
+    html += '<span>/</span><button class="crumb" data-crumb="' + esc(acc) + '">' + esc(p) + '</button>';
   }
-  box.innerHTML = html;
+  el.innerHTML = html;
 }
-document.getElementById("fileBreadcrumbs").addEventListener("click", (e) => {
-  const btn = e.target.closest("[data-subdir]");
-  if (!btn) return;
-  currentSubdir = btn.dataset.subdir || "";
-  loadFiles(0);
-});
 
 async function loadFiles(page = 0) {
+  const box = document.getElementById("filesContainer");
+  if (!box) return;
   renderBreadcrumbs();
+  const sortBy = document.getElementById("fileSortSelect")?.value || "size";
+  box.innerHTML = '<div class="card" style="color:var(--muted);">Loading files...</div>';
   try {
-    const sortBy = document.getElementById("fileSort").value;
-    const [sum, list] = await Promise.all([
-      execTool("storage_summary"),
-      execTool("files_list", { sort_by: sortBy, page, page_size: 12, subdir: currentSubdir }),
-    ]);
-    if (sum && sum.ok) {
-      const usedPct = sum.total_bytes > 0 ? Math.min(100, ((sum.total_bytes - sum.free_bytes) / sum.total_bytes) * 100) : 0;
-      document.getElementById("storageBar").style.width = usedPct.toFixed(1) + "%";
-      document.getElementById("storageStats").textContent =
-        fmtBytes(sum.free_bytes) + " free / " + fmtBytes(sum.total_bytes) + " · " + sum.managed_files + " files (" + fmtBytes(sum.managed_bytes) + ") in " + sum.root;
-    }
-    renderFileItems(list.items || [], list.page || 0, list.total_pages || 1);
+    const res = await execTool("files_list", { sort_by: sortBy, page, subdir: currentSubdir });
+    lastFileItems = res.items || [];
+    const bF = document.getElementById("badgeFiles");
+    if (bF) bF.textContent = String(res.total_items ?? lastFileItems.length);
+    renderFileItems(lastFileItems, res.page || 0, res.total_pages || 1);
   } catch (err) {
-    document.getElementById("filesList").innerHTML = '<div class="empty">Error: ' + esc(err.message) + '</div>';
-  }
-}
-async function searchFiles() {
-  const q = document.getElementById("fileSearch").value.trim();
-  if (!q) return loadFiles(0);
-  try { const res = await execTool("files_search", { query: q }); renderFileItems(res.items || [], 0, 1); }
-  catch (err) { toast(err.message); }
-}
-async function loadOrphans() {
-  try { const res = await execTool("files_orphans"); renderFileItems(res.items || [], 0, 1); toast("Found " + ((res.items || []).length) + " orphan(s)"); }
-  catch (err) { toast(err.message); }
-}
-async function loadOldFiles() {
-  try { const res = await execTool("files_old", { days: 7 }); renderFileItems(res.items || [], 0, 1); toast("Files older than 7 days"); }
-  catch (err) { toast(err.message); }
-}
-function renderFileItems(items, page, totalPages) {
-  const box = document.getElementById("filesList");
-  const pager = document.getElementById("filesPager");
-  if (!items || items.length === 0) {
-    box.innerHTML = '<div class="empty">No files found in this folder.</div>'; pager.innerHTML = ""; return;
-  }
-  box.innerHTML = items.map(it => {
-    const icon = it.is_dir ? "📁" : "📄";
-    const sizeStr = it.is_dir ? "Folder" : fmtBytes(it.size);
-    const p = esc(it.rel_path);
-    return '<div class="file-row">' +
-      '<div style="min-width:0;flex:1;">' +
-        '<div class="file-name ' + (it.is_dir ? "is-dir" : "") + '" ' + (it.is_dir ? 'data-open-dir="' + p + '"' : '') + '>' + icon + ' ' + p + '</div>' +
-        '<div class="file-sub">' + sizeStr + '</div>' +
-      '</div>' +
-      '<div class="input-row" style="flex:0 0 auto;">' +
-        (!it.is_dir ? '<button class="btn sm" data-file-op="hash" data-path="' + p + '">🔐 Hash</button>' : '') +
-        '<button class="btn sm" data-file-op="rename" data-path="' + p + '">✏️</button>' +
-        '<button class="btn sm" data-file-op="move" data-path="' + p + '">📦</button>' +
-        '<button class="btn sm danger" data-file-op="delete" data-path="' + p + '">🗑</button>' +
-      '</div></div>';
-  }).join("");
-
-  let pHtml = '<span class="file-sub">Page ' + (page + 1) + ' / ' + totalPages + '</span><div class="input-row" style="flex:0 0 auto;">';
-  if (page > 0) pHtml += '<button class="btn sm" data-file-page="' + (page - 1) + '">◀ Prev</button>';
-  if (page + 1 < totalPages) pHtml += '<button class="btn sm" data-file-page="' + (page + 1) + '">Next ▶</button>';
-  pHtml += '</div>';
-  pager.innerHTML = pHtml;
-}
-document.getElementById("filesList").addEventListener("click", (e) => {
-  const dirEl = e.target.closest("[data-open-dir]");
-  if (dirEl) { currentSubdir = dirEl.dataset.openDir || ""; loadFiles(0); return; }
-  const btn = e.target.closest("[data-file-op]");
-  if (!btn) return;
-  const op = btn.dataset.fileOp, p = btn.dataset.path;
-  if (op === "hash") hashFile(p);
-  else if (op === "rename") renameFilePrompt(p);
-  else if (op === "move") moveFilePrompt(p);
-  else if (op === "delete") deleteFileConfirm(p);
-});
-document.getElementById("filesPager").addEventListener("click", (e) => {
-  const btn = e.target.closest("[data-file-page]");
-  if (btn) loadFiles(Number(btn.dataset.filePage));
-});
-
-async function hashFile(relPath) {
-  toast("Hashing " + relPath + "…");
-  try {
-    const d = await execTool("file_hash", { path: relPath });
-    if (!d.ok) return toast(d.error || "Hash failed");
-    openInfoModal("🔐 Checksums: " + relPath, "MD5: " + d.md5 + "\\nSHA-256: " + d.sha256);
-  } catch (err) { toast(err.message); }
-}
-function deleteFileConfirm(relPath) {
-  openConfirmModal("🗑 Delete File", "Permanently delete " + relPath + "?", async () => {
-    const d = await runDeviceTool("file_delete", { path: relPath });
-    if (d && d.ok) loadFiles(0);
-  });
-}
-function renameFilePrompt(relPath) {
-  openPromptModal("✏️ Rename File", relPath, relPath.split("/").pop(), async (val) => {
-    const d = await runDeviceTool("file_rename", { path: relPath, new_name: val });
-    if (d && d.ok) loadFiles(0);
-  });
-}
-function moveFilePrompt(relPath) {
-  openPromptModal("📦 Move File", "Target subfolder inside download dir", "Movies", async (dest) => {
-    const d = await runDeviceTool("file_move", { src: relPath, dest });
-    if (d && d.ok) loadFiles(0);
-  });
-}
-function createFolderPrompt() {
-  openPromptModal("📁 New Folder", "Inside download directory", currentSubdir ? currentSubdir + "/NewFolder" : "Movies", async (val) => {
-    const d = await runDeviceTool("file_mkdir", { path: val });
-    if (d && d.ok) loadFiles(0);
-  });
-}
-
-/* =========================================================
-   DEVICE & NETWORK
-   ========================================================= */
-async function loadDeviceHealth() {
-  try {
-    const [sys, bat] = await Promise.all([execTool("sysinfo"), execTool("battery")]);
-    const total = Number(sys.mem_total || 0);
-    const used = Math.max(0, total - Number(sys.mem_available || 0));
-    const ramPct = total > 0 ? Math.min(100, (used / total) * 100) : 0;
-    const hrs = Math.floor(Number(sys.uptime_seconds || 0) / 3600);
-    const mins = Math.floor((Number(sys.uptime_seconds || 0) % 3600) / 60);
-    const batPct = bat.ok && bat.percentage !== undefined ? Number(bat.percentage) : null;
-    const batStr = batPct !== null ? (batPct + "% (" + (bat.status || "?") + ")" + (bat.temperature !== undefined ? " · " + bat.temperature + "°C" : "")) : (bat.error || "Unavailable");
-    document.getElementById("healthBody").innerHTML =
-      '<div class="kv-row"><span class="kv-k">OS</span><span class="kv-v">' + esc(sys.os) + ' (' + esc(sys.machine) + ')</span></div>' +
-      '<div class="kv-row"><span class="kv-k">Python</span><span class="kv-v">' + esc(sys.python) + '</span></div>' +
-      '<div class="kv-row"><span class="kv-k">RAM Used</span><span class="kv-v">' + fmtBytes(used) + ' / ' + fmtBytes(total) + ' (' + ramPct.toFixed(0) + '%)</span></div>' +
-      '<div class="bar-track" style="height:6px;margin:4px 0 8px;"><div class="bar-fill" style="width:' + ramPct.toFixed(0) + '%;"></div></div>' +
-      '<div class="kv-row"><span class="kv-k">Load Avg</span><span class="kv-v">' + esc((sys.load_avg || []).join(", ")) + '</span></div>' +
-      '<div class="kv-row"><span class="kv-k">Uptime</span><span class="kv-v">' + hrs + 'h ' + mins + 'm</span></div>' +
-      '<div class="kv-row"><span class="kv-k">Battery</span><span class="kv-v">' + esc(batStr) + '</span></div>' +
-      (batPct !== null ? '<div class="bar-track" style="height:6px;margin:4px 0 0;"><div class="bar-fill complete" style="width:' + Math.min(100, batPct) + '%;"></div></div>' : '');
-  } catch (err) {
-    document.getElementById("healthBody").textContent = "Error: " + err.message;
+    box.innerHTML = '<div class="card" style="color:var(--red);">' + esc(err.message) + '</div>';
   }
 }
 
-function renderNetTiles(tiles) {
-  return '<div class="stat-tiles">' + tiles.map(([k, v]) =>
-    '<div class="stat-tile"><div class="stat-tile-k">' + esc(k) + '</div><div class="stat-tile-v">' + esc(v) + '</div></div>'
-  ).join("") + '</div>';
-}
+function renderFileItems(items) {
+  const box = document.getElementById("filesContainer");
+  if (!box) return;
+  const q = (document.getElementById("fileSearchInput")?.value || "").trim().toLowerCase();
+  let filtered = items.filter(it => !q || String(it.name || "").toLowerCase().includes(q));
+  if (currentFileType === "dir") filtered = filtered.filter(i => i.is_dir);
+  else if (currentFileType === "video") filtered = filtered.filter(i => /\\.(mp4|mkv|webm|avi|mov)$/i.test(i.name || ""));
+  else if (currentFileType === "archive") filtered = filtered.filter(i => /\\.(zip|tar|gz|7z|rar|iso|apk)$/i.test(i.name || ""));
+  else if (currentFileType === "large") filtered = filtered.filter(i => !i.is_dir && Number(i.size || 0) > 100 * 1024 * 1024);
 
-async function loadWifiInfo() {
-  const box = document.getElementById("netVisual");
-  box.innerHTML = '<div class="file-sub">Loading Wi-Fi info…</div>';
-  try {
-    const d = await execTool("wifi_info");
-    if (!d.ok) { box.innerHTML = '<div class="wt-err">' + esc(d.error || "Unavailable") + '</div>'; return; }
-    box.innerHTML = renderNetTiles([
-      ["SSID", d.ssid ?? d.SSID ?? "unknown"],
-      ["IP", d.ip ?? "--"],
-      ["Signal", d.rssi !== undefined ? d.rssi + " dBm" : (d.signal ?? "--")],
-      ["Speed", d.link_speed_mbps ? d.link_speed_mbps + " Mbps" : (d.frequency_mhz ? d.frequency_mhz + " MHz" : "--")],
-    ]);
-  } catch (e) { box.innerHTML = '<div class="wt-err">' + esc(e.message) + '</div>'; }
-}
-
-async function scanWifi() {
-  const box = document.getElementById("netVisual");
-  box.innerHTML = '<div class="file-sub">Scanning nearby Wi-Fi networks…</div>';
-  try {
-    const d = await execTool("wifi_scan");
-    if (!d.ok) { box.innerHTML = '<div class="wt-err">' + esc(d.error || "Scan failed") + '</div>'; return; }
-    const nets = d.networks || [];
-    if (nets.length === 0) { box.innerHTML = '<div class="file-sub">No networks found.</div>'; return; }
-    box.innerHTML = nets.slice(0, 10).map(n => {
-      const ssid = String(n.ssid || "<hidden>");
-      const sig = n.rssi !== undefined ? n.rssi + " dBm" : (n.signal || "");
-      const sec = String(n.security || "").includes("WPA") ? "🔒" : "🔓";
-      return '<div class="kv-row"><span>' + sec + ' <b>' + esc(ssid) + '</b> <span class="file-sub">(' + esc(sig) + ')</span></span>' +
-        (ssid !== "<hidden>" ? '<button class="btn sm" data-wifi-ssid="' + esc(ssid) + '">🔌 Connect</button>' : '') +
-      '</div>';
-    }).join("");
-  } catch (e) { box.innerHTML = '<div class="wt-err">' + esc(e.message) + '</div>'; }
-}
-document.getElementById("netVisual").addEventListener("click", (e) => {
-  const btn = e.target.closest("[data-wifi-ssid]");
-  if (btn) connectWifiPrompt(btn.dataset.wifiSsid);
-});
-
-function connectWifiPrompt(ssid) {
-  openPromptModal("🔌 Connect to " + ssid, "Enter Wi-Fi password (or leave empty for open):", "", async (pw) => {
-    const d = await runDeviceTool("wifi_connect", { ssid, password: pw || undefined });
-    if (d && d.ok) loadWifiInfo();
-  });
-}
-
-async function loadIpInfo() {
-  const box = document.getElementById("netVisual");
-  try {
-    const d = await execTool("ip_info");
-    if (!d.ok) { box.innerHTML = '<div class="wt-err">' + esc(d.error || "Failed") + '</div>'; return; }
-    box.innerHTML = renderNetTiles([
-      ["Public IP", d.public_ip || "?"],
-      ["Colo", d.colo || "--"],
-      ["LAN IPs", (d.local_ips || []).join(", ") || "none"],
-      ["SSH (8022)", d.sshd_running ? "🟢 Running" : "🔴 Stopped"],
-    ]);
-  } catch (e) { box.innerHTML = '<div class="wt-err">' + esc(e.message) + '</div>'; }
-}
-
-async function runPing() {
-  const box = document.getElementById("netVisual");
-  box.innerHTML = '<div class="file-sub">Pinging 1.1.1.1…</div>';
-  try {
-    const d = await execTool("ping", { host: "1.1.1.1" });
-    if (!d.ok) { box.innerHTML = '<div class="wt-err">' + esc(d.error || "Unreachable") + '</div>'; return; }
-    box.innerHTML = renderNetTiles([
-      ["Host", d.host],
-      ["Avg RTT", d.avg_ms + " ms"],
-      ["Min RTT", d.min_ms + " ms"],
-      ["Max RTT", d.max_ms + " ms"],
-    ]);
-  } catch (e) { box.innerHTML = '<div class="wt-err">' + esc(e.message) + '</div>'; }
-}
-
-async function runSpeedtest() {
-  const box = document.getElementById("netVisual");
-  box.innerHTML = '<div class="file-sub">⚡ Running Cloudflare edge speedtest (~10s)…</div>';
-  try {
-    const d = await execTool("speedtest");
-    if (!d.ok) { box.innerHTML = '<div class="wt-err">' + esc(d.error || "Failed") + '</div>'; return; }
-    box.innerHTML = renderNetTiles([
-      ["Download", d.download_mbps + " Mbps"],
-      ["Upload", d.upload_mbps + " Mbps"],
-      ["Ping", d.ping_ms + " ms"],
-      ["Jitter", d.jitter_ms + " ms"],
-    ]);
-  } catch (e) { box.innerHTML = '<div class="wt-err">' + esc(e.message) + '</div>'; }
-}
-
-function probeUrlPrompt() {
-  openPromptModal("🔎 Probe Download URL", "Inspect headers, file size, and resume support:", "https://", async (url) => {
-    const box = document.getElementById("netVisual");
-    box.innerHTML = '<div class="file-sub">Probing URL…</div>';
-    const d = await execTool("probe_url", { url });
-    if (!d.ok) { box.innerHTML = '<div class="wt-err">' + esc(d.error || "Failed") + '</div>'; return; }
-    box.innerHTML = renderNetTiles([
-      ["HTTP", d.status_code],
-      ["Size", fmtBytes(Number(d.content_length || 0))],
-      ["Resume", d.accept_ranges || "none"],
-      ["Type", String(d.content_type || "?").split(";")[0]],
-    ]);
-  });
-}
-
-async function loadLogs(kind) {
-  const el = document.getElementById("logsOutput");
-  el.style.display = "block";
-  el.textContent = "Loading " + kind + ".log…";
-  try {
-    const d = await execTool("logs_tail", { kind, lines: 50 });
-    el.textContent = d.ok ? (d.content || "(empty)") : (d.error || "Failed");
-  } catch (e) { el.textContent = e.message; }
-}
-async function loadProcs() {
-  const el = document.getElementById("logsOutput");
-  el.style.display = "block";
-  try {
-    const d = await execTool("procs");
-    el.textContent = d.ok ? ((d.processes || []).join("\\n") || "none") : (d.error || "Failed");
-  } catch (e) { el.textContent = e.message; }
-}
-async function loadSchedules() {
-  try {
-    const d = await execTool("schedule_list");
-    const jobs = d.jobs || [];
-    const el = document.getElementById("schedList");
-    if (jobs.length === 0) { el.textContent = "No scheduled jobs."; return; }
-    el.innerHTML = jobs.map(j =>
-      '<div class="kv-row"><span><code>' + esc(j.job_id) + '</code> ' + esc(String(j.url).slice(0, 38)) + '</span>' +
-      '<button class="btn sm danger" data-del-sched="' + esc(j.job_id) + '">✖</button></div>'
-    ).join("");
-  } catch {}
-}
-document.getElementById("schedList").addEventListener("click", (e) => {
-  const btn = e.target.closest("[data-del-sched]");
-  if (btn) delSchedule(btn.dataset.delSched);
-});
-async function delSchedule(jobId) { await runDeviceTool("schedule_delete", { job_id: jobId }); loadSchedules(); }
-document.getElementById("schedForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const when = document.getElementById("schedWhen").value.trim();
-  const url = document.getElementById("schedUrl").value.trim();
-  const d = await runDeviceTool("schedule_add", { when, url });
-  if (d && d.ok) { document.getElementById("schedUrl").value = ""; loadSchedules(); }
-});
-async function readClip() {
-  const d = await execTool("clip_get");
-  if (d.ok) { document.getElementById("clipInput").value = d.text || ""; toast("Clipboard loaded"); }
-  else toast(d.error || "Failed");
-}
-async function writeClip() {
-  const text = document.getElementById("clipInput").value;
-  await runDeviceTool("clip_set", { text });
-}
-
-/* =========================================================
-   MODALS & KEYBOARD SHORTCUTS
-   ========================================================= */
-function resetModalSub() {
-  const sub = document.getElementById("modalSub");
-  sub.style.whiteSpace = "normal";
-  sub.style.fontFamily = "inherit";
-}
-function openUpdateLink(deviceId, gid, name) {
-  openPromptModal("🔗 Update Source Link", name + " (" + deviceId + ")", "", async (url) => {
-    if (!url) throw new Error("URL cannot be empty");
-    await apiAction({ action: "update_url", device_id: deviceId, gid, url });
-    toast("Source link updated!");
-    fetchState();
-  });
-}
-function openPromptModal(title, sub, val, onSave) {
-  resetModalSub();
-  modalCfg = { mode: "input", onSave };
-  document.getElementById("modalTitle").textContent = title;
-  document.getElementById("modalSub").textContent = sub;
-  const inp = document.getElementById("modalInput");
-  inp.style.display = "block"; inp.value = val || "";
-  document.getElementById("modalTextarea").style.display = "none";
-  const btn = document.getElementById("modalSubmitBtn");
-  btn.style.display = "inline-flex"; btn.textContent = "Save"; btn.className = "btn primary";
-  document.getElementById("modalBg").classList.add("open");
-  inp.focus();
-}
-function openConfirmModal(title, sub, onConfirm) {
-  resetModalSub();
-  modalCfg = { mode: "confirm", onSave: onConfirm };
-  document.getElementById("modalTitle").textContent = title;
-  document.getElementById("modalSub").textContent = sub;
-  const inp = document.getElementById("modalInput");
-  inp.style.display = "none"; inp.value = "";
-  document.getElementById("modalTextarea").style.display = "none";
-  const btn = document.getElementById("modalSubmitBtn");
-  btn.style.display = "inline-flex"; btn.textContent = "Confirm"; btn.className = "btn danger";
-  document.getElementById("modalBg").classList.add("open");
-}
-function openTextareaModal(title, sub, onSave) {
-  resetModalSub();
-  modalCfg = { mode: "textarea", onSave };
-  document.getElementById("modalTitle").textContent = title;
-  document.getElementById("modalSub").textContent = sub;
-  document.getElementById("modalInput").style.display = "none";
-  const ta = document.getElementById("modalTextarea");
-  ta.style.display = "block"; ta.value = "";
-  const btn = document.getElementById("modalSubmitBtn");
-  btn.style.display = "inline-flex"; btn.textContent = "Queue All"; btn.className = "btn primary";
-  document.getElementById("modalBg").classList.add("open");
-  ta.focus();
-}
-function openInfoModal(title, text) {
-  modalCfg = null;
-  document.getElementById("modalTitle").textContent = title;
-  const sub = document.getElementById("modalSub");
-  sub.style.whiteSpace = "pre-wrap";
-  sub.style.fontFamily = "var(--font-mono)";
-  sub.textContent = text;
-  document.getElementById("modalInput").style.display = "none";
-  document.getElementById("modalTextarea").style.display = "none";
-  document.getElementById("modalSubmitBtn").style.display = "none";
-  document.getElementById("modalBg").classList.add("open");
-}
-function closeModal() { document.getElementById("modalBg").classList.remove("open"); modalCfg = null; }
-async function submitModal() {
-  if (!modalCfg) return closeModal();
-  const val = modalCfg.mode === "textarea"
-    ? document.getElementById("modalTextarea").value.trim()
-    : document.getElementById("modalInput").value.trim();
-  try { await modalCfg.onSave(val); closeModal(); } catch (err) { toast("Error: " + err.message); }
-}
-
-/* Command Palette */
-let cpIdx = 0;
-let cpFiltered = [];
-function buildPaletteItems() {
-  const items = [
-    { label: "📥 Go to Downloads", sub: "Shortcut: 1", run: () => switchView("downloads") },
-    { label: "💻 Go to Windows-Style Terminal", sub: "Shortcut: 2", run: () => { switchView("terminal"); focusTermInput(); } },
-    { label: "🗂 Go to Storage Explorer", sub: "Shortcut: 3", run: () => switchView("files") },
-    { label: "📱 Go to Device & Network", sub: "Shortcut: 4", run: () => switchView("device") },
-    { label: "＋ New Terminal Tab", sub: "Windows Terminal", run: () => { switchView("terminal"); createTermTab(); } },
-    { label: "✨ Cycle Motion Mode (" + motionMode.toUpperCase() + ")", sub: "Auto / Ultra / Eco", run: () => cycleMotionMode() },
-    { label: "↻ Sync Fleet State", sub: "Shortcut: R", run: () => fetchState() },
-    { label: "⏸ Pause All Downloads", sub: "Target device", run: () => batchAction("pause_all") },
-    { label: "▶ Resume All Downloads", sub: "Target device", run: () => batchAction("resume_all") },
-    { label: "🌐 Scope: All Devices", sub: "Fleet overview", run: () => pickDevice("") },
-  ];
-  for (const d of (state.devices || [])) {
-    items.push({
-      label: (d.online ? "🟢 " : "🔴 ") + "Select Device: " + d.name,
-      sub: d.device_id,
-      run: () => pickDevice(d.device_id),
-    });
-  }
-  return items;
-}
-function renderCmdPalette() {
-  const q = (document.getElementById("cpInput").value || "").trim().toLowerCase();
-  const all = buildPaletteItems();
-  cpFiltered = q ? all.filter(it => (it.label + " " + it.sub).toLowerCase().includes(q)) : all;
-  if (cpIdx >= cpFiltered.length) cpIdx = 0;
-  const list = document.getElementById("cpList");
-  if (!cpFiltered.length) {
-    list.innerHTML = '<div class="file-sub" style="padding:10px;">No matching commands.</div>';
+  if (filtered.length === 0) {
+    box.innerHTML = '<div class="card" style="color:var(--muted);text-align:center;">No files match this filter.</div>';
     return;
   }
-  list.innerHTML = cpFiltered.map((it, i) =>
-    '<button class="cp-item ' + (i === cpIdx ? "active" : "") + '" data-cp-idx="' + i + '">' +
-      '<span>' + esc(it.label) + '</span>' +
-      '<span class="cp-item-sub">' + esc(it.sub) + '</span>' +
-    '</button>'
-  ).join("");
+
+  const wrapClass = currentFileView === "grid" ? "file-grid" : "task-list";
+  const itemClass = currentFileView === "grid" ? "file-card" : "file-item";
+  box.innerHTML = '<div class="' + wrapClass + '">' + filtered.map(it => {
+    const icon = it.is_dir ? "📁" : "📄";
+    const meta = it.is_dir ? "Folder" : fmtBytes(it.size);
+    return '<div class="' + itemClass + '">' +
+      '<div style="min-width:0;flex:1;">' +
+        '<div style="font-weight:700;font-size:0.84rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + icon + ' ' + esc(it.name) + '</div>' +
+        '<div class="mono" style="font-size:0.72rem;color:var(--muted);">' + esc(meta) + '</div>' +
+      '</div>' +
+      '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
+        (it.is_dir
+          ? '<button class="btn sm primary" data-open-dir="' + esc(it.rel_path) + '">Open</button>'
+          : '<button class="btn sm" data-fop="hash" data-path="' + esc(it.rel_path) + '">Hash</button>' +
+            '<button class="btn sm" data-fop="send" data-path="' + esc(it.rel_path) + '">TG</button>') +
+        '<button class="btn sm" data-fop="rename" data-path="' + esc(it.rel_path) + '">Rename</button>' +
+        '<button class="btn sm danger" data-fop="del" data-path="' + esc(it.rel_path) + '">Del</button>' +
+      '</div>' +
+    '</div>';
+  }).join("") + '</div>';
 }
-function openCmdPalette() {
-  cpIdx = 0;
-  const bg = document.getElementById("cmdPaletteBg");
-  const inp = document.getElementById("cpInput");
-  inp.value = "";
-  renderCmdPalette();
-  bg.classList.add("open");
-  inp.focus();
-}
-function closeCmdPalette() {
-  document.getElementById("cmdPaletteBg").classList.remove("open");
-}
-document.getElementById("cpInput").addEventListener("input", () => { cpIdx = 0; renderCmdPalette(); });
-document.getElementById("cpInput").addEventListener("keydown", (e) => {
-  if (e.key === "ArrowDown") { e.preventDefault(); if (cpFiltered.length) { cpIdx = (cpIdx + 1) % cpFiltered.length; renderCmdPalette(); } }
-  else if (e.key === "ArrowUp") { e.preventDefault(); if (cpFiltered.length) { cpIdx = (cpIdx - 1 + cpFiltered.length) % cpFiltered.length; renderCmdPalette(); } }
-  else if (e.key === "Enter") {
-    e.preventDefault();
-    const item = cpFiltered[cpIdx];
-    if (item) { closeCmdPalette(); item.run(); }
-  } else if (e.key === "Escape") {
-    e.preventDefault();
-    closeCmdPalette();
-  }
-});
-document.getElementById("cpList").addEventListener("click", (e) => {
-  const btn = e.target.closest("[data-cp-idx]");
-  if (!btn) return;
-  const item = cpFiltered[Number(btn.dataset.cpIdx)];
-  if (item) { closeCmdPalette(); item.run(); }
+
+document.getElementById("fileBreadcrumbs")?.addEventListener("click", (e) => {
+  const c = e.target.closest("[data-crumb]");
+  if (c) { currentSubdir = c.dataset.crumb || ""; loadFiles(0); }
 });
 
-document.getElementById("openCmdPaletteBtn")?.addEventListener("click", () => openCmdPalette());
+document.getElementById("filesContainer")?.addEventListener("click", async (e) => {
+  const dirBtn = e.target.closest("[data-open-dir]");
+  if (dirBtn) { currentSubdir = dirBtn.dataset.openDir || ""; loadFiles(0); return; }
+  const fop = e.target.closest("[data-fop]");
+  if (!fop) return;
+  const op = fop.dataset.fop, path = fop.dataset.path;
+  try {
+    if (op === "hash") {
+      const r = await execTool("file_hash", { rel_path: path });
+      toast("SHA256: " + String(r.sha256 || "").slice(0, 16) + "…");
+      addNotif("Hash " + path + ": " + (r.sha256 || ""));
+    } else if (op === "send") {
+      await execTool("get_file", { path });
+      toast("Sent to Telegram");
+    } else if (op === "rename") {
+      const nn = prompt("New name for " + path + ":", path);
+      if (!nn || nn === path) return;
+      await execTool("file_rename", { old_path: path, new_path: nn });
+      loadFiles(0);
+    } else if (op === "del") {
+      if (!confirm("Delete " + path + "?")) return;
+      await execTool("file_delete", { rel_path: path });
+      loadFiles(0);
+    }
+  } catch (err) { toast("File error: " + err.message); }
+});
+
+/* =========================================================
+   NETWORK, DEVICE & AUTOMATION HANDLERS
+   ========================================================= */
+async function loadDeviceHealth() {
+  const tiles = document.getElementById("deviceTiles");
+  if (!tiles) return;
+  try {
+    const sys = await execTool("sysinfo", {});
+    const entries = Object.entries(sys).filter(([k]) => k !== "ok").slice(0, 9);
+    tiles.innerHTML = entries.map(([k, v]) =>
+      '<div class="stat-tile"><div class="stat-tile-k">' + esc(k) + '</div><div class="stat-tile-v">' + esc(typeof v === "object" ? JSON.stringify(v) : String(v)) + '</div></div>'
+    ).join("");
+  } catch (err) {
+    tiles.innerHTML = '<div class="stat-tile"><div class="stat-tile-k">Status</div><div class="stat-tile-v">' + esc(err.message) + '</div></div>';
+  }
+}
+
+async function loadSchedules() {
+  const el = document.getElementById("schedList");
+  if (!el) return;
+  try {
+    const res = await execTool("schedule_list", {});
+    const items = res.schedules || [];
+    const bS = document.getElementById("badgeSched"); if (bS) bS.textContent = String(items.length);
+    el.textContent = items.length ? JSON.stringify(items, null, 2) : "No scheduled downloads.";
+  } catch (err) { el.textContent = "Error: " + err.message; }
+}
+
+async function loadHubAudit() {
+  const el = document.getElementById("auditOut");
+  if (!el) return;
+  try {
+    const res = await apiAction({ action: "hub_audit", device_id: "__hub__" });
+    const logs = (res.data && res.data.logs) || [];
+    el.textContent = logs.map(l => new Date(l.ts).toLocaleTimeString() + " [" + l.action + "] " + l.detail).join("\\n") || "No audit events.";
+  } catch (err) { el.textContent = "Error: " + err.message; }
+}
+
+function renderFleetMatrix(devices) {
+  const tbody = document.getElementById("fleetMatrixBody");
+  if (!tbody) return;
+  tbody.innerHTML = devices.map(d =>
+    '<tr><td><b>' + esc(d.name) + '</b> <span class="mono" style="color:var(--muted);">(' + esc(d.device_id) + ')</span></td>' +
+    '<td>' + (d.online ? '<span class="badge active">Online</span>' : '<span class="badge error">Offline</span>') + '</td>' +
+    '<td class="num">' + fmtBytes(d.download_speed) + '/s</td>' +
+    '<td class="num">' + (d.num_active || 0) + ' / ' + (d.num_waiting || 0) + '</td>' +
+    '<td class="num">' + fmtBytes(d.free_bytes) + ' / ' + fmtBytes(d.total_bytes) + '</td>' +
+    '<td class="mono">' + esc(d.aria2_version || "--") + '</td>' +
+    '<td>' + esc(d.platform || "--") + '</td></tr>'
+  ).join("");
+}
+
+/* =========================================================
+   COMMAND PALETTE
+   ========================================================= */
+let cpFiltered = [];
+const CP_COMMANDS = [
+  { label: "Go to Downloads", run: () => switchView("downloads") },
+  { label: "Go to Terminal", run: () => switchView("terminal") },
+  { label: "Go to Storage Explorer", run: () => switchView("files") },
+  { label: "Go to Network Lab", run: () => switchView("network") },
+  { label: "Go to Device Telemetry", run: () => switchView("device") },
+  { label: "Go to Automation & Audit", run: () => switchView("automation") },
+  { label: "Go to Fleet & Studio", run: () => switchView("studio") },
+  { label: "New Terminal Tab", run: () => { switchView("terminal"); createTermTab(); } },
+  { label: "Cycle Theme", run: () => cycleTheme() },
+  { label: "Cycle Motion Mode", run: () => cycleMotionMode() },
+  { label: "Force Sync State", run: () => fetchState() },
+];
+
+function renderCmdPalette() {
+  const q = (document.getElementById("cpInput")?.value || "").trim().toLowerCase();
+  cpFiltered = CP_COMMANDS.filter(c => !q || c.label.toLowerCase().includes(q));
+  const list = document.getElementById("cpList");
+  if (!list) return;
+  list.innerHTML = cpFiltered.map((c, i) => '<button class="btn" style="justify-content:flex-start;" data-cp-idx="' + i + '">' + esc(c.label) + '</button>').join("");
+}
+
+function openCmdPalette() {
+  document.getElementById("cmdPaletteBg")?.classList.add("open");
+  const inp = document.getElementById("cpInput");
+  if (inp) { inp.value = ""; inp.focus(); }
+  renderCmdPalette();
+}
+function closeCmdPalette() { document.getElementById("cmdPaletteBg")?.classList.remove("open"); }
+
+/* Wire UI Event Listeners */
+document.getElementById("openCmdPaletteBtn")?.addEventListener("click", openCmdPalette);
+document.getElementById("cpInput")?.addEventListener("input", renderCmdPalette);
+document.getElementById("cpList")?.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-cp-idx]");
+  if (b) { closeCmdPalette(); cpFiltered[Number(b.dataset.cpIdx)]?.run(); }
+});
+document.getElementById("cmdPaletteBg")?.addEventListener("click", (e) => { if (e.target.id === "cmdPaletteBg") closeCmdPalette(); });
+document.getElementById("closeModalBtn")?.addEventListener("click", () => document.getElementById("modalBg")?.classList.remove("open"));
+document.getElementById("closeDrawerBtn")?.addEventListener("click", () => document.getElementById("inspectorDrawer")?.classList.remove("open"));
+
+document.getElementById("cycleThemeBtn")?.addEventListener("click", cycleTheme);
+document.getElementById("cycleMotionBtn")?.addEventListener("click", cycleMotionMode);
+document.getElementById("forceSyncBtn")?.addEventListener("click", () => { fetchState(); toast("Synced"); });
+document.getElementById("prefTheme")?.addEventListener("change", (e) => { prefs.theme = e.target.value; applyPrefs(); });
+document.getElementById("prefDensity")?.addEventListener("change", (e) => { prefs.density = e.target.value; applyPrefs(); });
+document.getElementById("prefMotion")?.addEventListener("change", (e) => { prefs.motion = e.target.value; applyPrefs(); });
+document.getElementById("resetPrefsBtn")?.addEventListener("click", () => { prefs = { theme: "obsidian", density: "comfortable", motion: "fluid", pinned: [] }; applyPrefs(); toast("Reset"); });
+document.getElementById("exportPrefsBtn")?.addEventListener("click", () => { navigator.clipboard?.writeText(JSON.stringify(prefs, null, 2)); toast("Prefs copied"); });
+
+document.getElementById("quickQueueBtn")?.addEventListener("click", async () => {
+  const url = (document.getElementById("quickUrlInput")?.value || "").trim();
+  const filename = (document.getElementById("quickNameInput")?.value || "").trim();
+  const dev = targetDevice();
+  if (!url || !dev) return toast("Enter URL and ensure device is online");
+  try {
+    await apiAction({ action: "queue_download", device_id: dev, url, ...(filename ? { filename } : {}) });
+    document.getElementById("quickUrlInput").value = "";
+    document.getElementById("quickNameInput").value = "";
+    toast("Queued download");
+    fetchState();
+  } catch (err) { toast("Queue failed: " + err.message); }
+});
+
+document.getElementById("pauseAllBtn")?.addEventListener("click", async () => {
+  const dev = targetDevice(); if (!dev) return;
+  await apiAction({ action: "pause_all", device_id: dev }); toast("Paused all"); fetchState();
+});
+document.getElementById("resumeAllBtn")?.addEventListener("click", async () => {
+  const dev = targetDevice(); if (!dev) return;
+  await apiAction({ action: "resume_all", device_id: dev }); toast("Resumed all"); fetchState();
+});
+document.getElementById("cleanDoneBtn")?.addEventListener("click", async () => {
+  try { await execTool("aria2_clean", {}); toast("Cleaned completed"); fetchState(); } catch (e) { toast(e.message); }
+});
+document.getElementById("exportQueueBtn")?.addEventListener("click", () => {
+  navigator.clipboard?.writeText(JSON.stringify(getScopedTasks(), null, 2));
+  toast("Queue JSON copied");
+});
+
+document.getElementById("statusFilterTabs")?.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-filter]");
+  if (!b) return;
+  activeFilter = b.dataset.filter;
+  document.querySelectorAll("#statusFilterTabs .pill-tab").forEach(x => x.classList.toggle("active", x === b));
+  renderTasks();
+});
+document.getElementById("taskSearchInput")?.addEventListener("input", renderTasks);
+document.getElementById("taskSortSelect")?.addEventListener("change", renderTasks);
+document.getElementById("toggleTaskViewBtn")?.addEventListener("click", (e) => {
+  taskViewMode = taskViewMode === "cards" ? "table" : "cards";
+  e.target.textContent = taskViewMode === "cards" ? "⊞ Table" : "🗂 Cards";
+  renderTasks();
+});
+document.getElementById("selectAllTasksBtn")?.addEventListener("click", () => {
+  const all = getScopedTasks();
+  if (selectedTasks.size > 0) selectedTasks.clear();
+  else all.forEach(x => selectedTasks.add(x.device.device_id + ":" + x.task.gid));
+  updateBatchBar(); renderTasks();
+});
+document.getElementById("batchClearSelBtn")?.addEventListener("click", () => { selectedTasks.clear(); updateBatchBar(); renderTasks(); });
+document.getElementById("batchPauseBtn")?.addEventListener("click", async () => {
+  for (const k of selectedTasks) { const [d, g] = k.split(":"); await apiAction({ action: "pause", device_id: d, gid: g }).catch(() => {}); }
+  selectedTasks.clear(); updateBatchBar(); fetchState();
+});
+document.getElementById("batchResumeBtn")?.addEventListener("click", async () => {
+  for (const k of selectedTasks) { const [d, g] = k.split(":"); await apiAction({ action: "resume", device_id: d, gid: g }).catch(() => {}); }
+  selectedTasks.clear(); updateBatchBar(); fetchState();
+});
+document.getElementById("batchStopBtn")?.addEventListener("click", async () => {
+  for (const k of selectedTasks) { const [d, g] = k.split(":"); await apiAction({ action: "cancel", device_id: d, gid: g }).catch(() => {}); }
+  selectedTasks.clear(); updateBatchBar(); fetchState();
+});
+
+document.getElementById("newTermTabBtn")?.addEventListener("click", createTermTab);
+document.getElementById("runShellBtn")?.addEventListener("click", () => runShellCommand(null, false));
+document.getElementById("runShellBgBtn")?.addEventListener("click", () => runShellCommand(null, true));
+document.getElementById("termBroadcastBtn")?.addEventListener("click", (e) => { termBroadcast = !termBroadcast; e.target.textContent = termBroadcast ? "📡 All: ON" : "📡 All: OFF"; });
+document.getElementById("termWrapBtn")?.addEventListener("click", () => { termWrap = !termWrap; renderTermCanvas(); });
+document.getElementById("termFontUpBtn")?.addEventListener("click", () => { termFontSize = Math.min(20, termFontSize + 1); renderTermCanvas(); });
+document.getElementById("termFontDownBtn")?.addEventListener("click", () => { termFontSize = Math.max(10, termFontSize - 1); renderTermCanvas(); });
+document.getElementById("termClearBtn")?.addEventListener("click", () => { getActiveTerm().lines = []; renderTermCanvas(); });
+document.getElementById("termCopyBtn")?.addEventListener("click", () => { navigator.clipboard?.writeText(getActiveTerm().lines.join("\\n")); toast("Output copied"); });
+document.getElementById("termExportBtn")?.addEventListener("click", () => {
+  const blob = new Blob([getActiveTerm().lines.join("\\n")], { type: "text/plain" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "termux-log.txt"; a.click();
+});
+document.getElementById("termMaxBtn")?.addEventListener("click", () => document.getElementById("wtWindow")?.classList.toggle("maximized"));
+document.getElementById("termFindInput")?.addEventListener("input", renderTermCanvas);
+document.getElementById("refreshJobsBtn")?.addEventListener("click", async () => {
+  const el = document.getElementById("shellJobsList");
+  try { const r = await execTool("shell_jobs", {}); el.textContent = JSON.stringify(r, null, 2); } catch (e) { el.textContent = e.message; }
+});
+
+document.getElementById("filesRefreshBtn")?.addEventListener("click", () => loadFiles(0));
+document.getElementById("filesHomeBtn")?.addEventListener("click", () => { currentSubdir = ""; loadFiles(0); });
+document.getElementById("filesUpBtn")?.addEventListener("click", () => {
+  const parts = currentSubdir.split("/").filter(Boolean); parts.pop(); currentSubdir = parts.join("/"); loadFiles(0);
+});
+document.getElementById("filesMkdirBtn")?.addEventListener("click", async () => {
+  const dir = prompt("Folder name:"); if (!dir) return;
+  try { await execTool("file_mkdir", { dir: currentSubdir ? currentSubdir + "/" + dir : dir }); loadFiles(0); } catch (e) { toast(e.message); }
+});
+document.getElementById("filesViewModeBtn")?.addEventListener("click", (e) => {
+  currentFileView = currentFileView === "list" ? "grid" : "list";
+  e.target.textContent = currentFileView === "list" ? "⊞ Grid" : "☰ List";
+  renderFileItems(lastFileItems);
+});
+document.getElementById("fileSearchInput")?.addEventListener("input", () => renderFileItems(lastFileItems));
+document.getElementById("fileSortSelect")?.addEventListener("change", () => loadFiles(0));
+document.querySelectorAll("[data-ftype]").forEach(b => b.addEventListener("click", () => {
+  currentFileType = b.dataset.ftype;
+  document.querySelectorAll("[data-ftype]").forEach(x => x.classList.toggle("active", x === b));
+  renderFileItems(lastFileItems);
+}));
+
+/* Network Lab Buttons */
+async function runNetTool(tool, args, outId) {
+  const out = document.getElementById(outId);
+  if (out) out.textContent = "Running " + tool + "...";
+  try { const r = await execTool(tool, args); if (out) out.textContent = JSON.stringify(r, null, 2); }
+  catch (e) { if (out) out.textContent = "Error: " + e.message; }
+}
+document.getElementById("wifiInfoBtn")?.addEventListener("click", () => runNetTool("wifi_info", {}, "wifiOut"));
+document.getElementById("wifiScanBtn")?.addEventListener("click", () => runNetTool("wifi_scan", {}, "wifiOut"));
+document.getElementById("wifiOnBtn")?.addEventListener("click", () => runNetTool("wifi_toggle", { enabled: true }, "wifiOut"));
+document.getElementById("wifiOffBtn")?.addEventListener("click", () => runNetTool("wifi_toggle", { enabled: false }, "wifiOut"));
+document.getElementById("speedtestBtn")?.addEventListener("click", () => runNetTool("speedtest", {}, "netOut"));
+document.getElementById("ipInfoBtn")?.addEventListener("click", () => runNetTool("ip_info", {}, "netOut"));
+document.getElementById("netstatsBtn")?.addEventListener("click", () => runNetTool("netstats", {}, "netOut"));
+document.getElementById("pingBtn")?.addEventListener("click", () => runNetTool("ping", { host: document.getElementById("netTargetInput").value || "1.1.1.1" }, "netOut"));
+document.getElementById("dnsBtn")?.addEventListener("click", () => runNetTool("dns_lookup", { domain: document.getElementById("netTargetInput").value || "google.com" }, "netOut"));
+document.getElementById("probeBtn")?.addEventListener("click", () => runNetTool("url_probe", { url: document.getElementById("netTargetInput").value }, "netOut"));
+
+/* Device & Automation Buttons */
+document.getElementById("sysinfoBtn")?.addEventListener("click", loadDeviceHealth);
+document.getElementById("batteryBtn")?.addEventListener("click", () => runNetTool("battery", {}, "devMiscOut"));
+document.getElementById("locateBtn")?.addEventListener("click", () => runNetTool("locate", {}, "devMiscOut"));
+document.getElementById("wakeOnBtn")?.addEventListener("click", () => runNetTool("wakelock", { enabled: true }, "devMiscOut"));
+document.getElementById("wakeOffBtn")?.addEventListener("click", () => runNetTool("wakelock", { enabled: false }, "devMiscOut"));
+document.getElementById("screenshotBtn")?.addEventListener("click", () => runNetTool("screenshot", {}, "devMiscOut"));
+document.getElementById("selfUpdateBtn")?.addEventListener("click", async () => {
+  const dev = targetDevice(); if (!dev) return;
+  toast("Updating " + dev + "...");
+  try { await apiAction({ action: "self_update", device_id: dev }); toast("Update triggered"); } catch (e) { toast(e.message); }
+});
+document.getElementById("clipGetBtn")?.addEventListener("click", () => runNetTool("clipboard_get", {}, "devMiscOut"));
+document.getElementById("clipSetBtn")?.addEventListener("click", () => runNetTool("clipboard_set", { text: document.getElementById("clipSetInput").value }, "devMiscOut"));
+document.getElementById("sshStartBtn")?.addEventListener("click", () => runNetTool("ssh", { action: "start" }, "devMiscOut"));
+document.getElementById("sshStopBtn")?.addEventListener("click", () => runNetTool("ssh", { action: "stop" }, "devMiscOut"));
+document.getElementById("sshStatusBtn")?.addEventListener("click", () => runNetTool("ssh", { action: "status" }, "devMiscOut"));
+document.getElementById("loadLogsBtn")?.addEventListener("click", () => runNetTool("logs", { service: document.getElementById("logKindSelect").value }, "devLogsOut"));
+document.getElementById("loadProcsBtn")?.addEventListener("click", () => runNetTool("procs", {}, "devLogsOut"));
+
+document.getElementById("refreshSchedBtn")?.addEventListener("click", loadSchedules);
+document.getElementById("loadAuditBtn")?.addEventListener("click", loadHubAudit);
+document.getElementById("saveAriaSessionBtn")?.addEventListener("click", () => execTool("aria2_save_session", {}).then(() => toast("Session saved")).catch(e => toast(e.message)));
+document.getElementById("setGlobalSpeedBtn")?.addEventListener("click", () => execTool("aria2_global_limit", { limit: document.getElementById("globalSpeedInput").value }).then(() => toast("Updated")).catch(e => toast(e.message)));
+document.getElementById("setMaxDlBtn")?.addEventListener("click", () => execTool("aria2_max_concurrent", { max: Number(document.getElementById("maxDlInput").value || 3) }).then(() => toast("Updated")).catch(e => toast(e.message)));
+document.getElementById("addSchedBtn")?.addEventListener("click", async () => {
+  const time = document.getElementById("schedTimeInput").value.trim();
+  const url = document.getElementById("schedUrlInput").value.trim();
+  if (!time || !url) return toast("Time and URL required");
+  try { await execTool("schedule_add", { time, url }); loadSchedules(); toast("Scheduled"); } catch (e) { toast(e.message); }
+});
+
+document.getElementById("notifBtn")?.addEventListener("click", () => {
+  document.getElementById("modalTitle").textContent = "Notifications";
+  document.getElementById("modalBody").innerHTML = notifications.length
+    ? notifications.map(n => '<div class="stat-tile" style="margin-bottom:6px;"><div class="stat-tile-k">' + esc(n.ts) + '</div><div>' + esc(n.msg) + '</div></div>').join("")
+    : '<div style="color:var(--muted);">No notifications yet.</div>';
+  document.getElementById("modalBg")?.classList.add("open");
+});
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    if (document.getElementById("cmdPaletteBg").classList.contains("open")) { closeCmdPalette(); return; }
-    if (document.getElementById("modalBg").classList.contains("open")) { closeModal(); return; }
-    const wt = document.getElementById("wtWindow");
-    if (wt && wt.classList.contains("maximized")) { toggleTermMaximize(); return; }
+    closeCmdPalette();
+    document.getElementById("modalBg")?.classList.remove("open");
+    document.getElementById("inspectorDrawer")?.classList.remove("open");
     return;
   }
-  if (e.ctrlKey && e.key.toLowerCase() === "k") {
-    e.preventDefault();
-    openCmdPalette();
-    return;
-  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openCmdPalette(); return; }
   const tag = (e.target && e.target.tagName) || "";
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
   if (e.key === "1") switchView("downloads");
   else if (e.key === "2") switchView("terminal");
   else if (e.key === "3") switchView("files");
-  else if (e.key === "4") switchView("device");
+  else if (e.key === "4") switchView("network");
+  else if (e.key === "5") switchView("device");
   else if (e.key.toLowerCase() === "r") fetchState();
+  else if (e.key === "/") { e.preventDefault(); document.getElementById("taskSearchInput")?.focus(); }
+  else if (e.key.toLowerCase() === "n") { e.preventDefault(); document.getElementById("quickUrlInput")?.focus(); }
 });
 
 /* =========================================================
-   REALTIME TRANSPORT
+   REALTIME TRANSPORT (WS + HTTP FALLBACK)
    ========================================================= */
 async function fetchState() {
   try {
     const r = await fetch("/api/live/state?t=" + encodeURIComponent(BOOT.token));
-    if (r.ok) { state = await r.json(); render(true); }
+    if (r.ok) {
+      state = await r.json();
+      lastSyncTs = Date.now();
+      render(true);
+    }
   } catch {}
 }
+
 function connectWs() {
+  if (typeof WebSocket === "undefined") return;
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   clearTimeout(wsReconnectTimer);
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -2539,39 +1929,46 @@ function connectWs() {
   const txt = document.getElementById("connText");
   try {
     ws = new WebSocket(url);
-    ws.onopen = () => { pill.classList.remove("offline"); txt.textContent = "Live 1s"; };
+    ws.onopen = () => {
+      if (pill) pill.classList.remove("offline");
+      if (txt) txt.textContent = "Live WS";
+    };
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
-        if (msg.devices && msg.snapshots) { state = msg; render(true); }
+        if (msg.devices && msg.snapshots) {
+          state = msg;
+          lastSyncTs = Date.now();
+          render(true);
+        }
       } catch {}
     };
     ws.onclose = () => {
-      pill.classList.add("offline");
-      txt.textContent = "Reconnecting…";
+      if (pill) pill.classList.add("offline");
+      if (txt) txt.textContent = "Polling…";
       clearTimeout(wsReconnectTimer);
-      wsReconnectTimer = setTimeout(connectWs, 2000);
+      wsReconnectTimer = setTimeout(connectWs, 2500);
     };
     ws.onerror = () => { try { ws.close(); } catch {} };
   } catch {
-    wsReconnectTimer = setTimeout(connectWs, 2500);
+    wsReconnectTimer = setTimeout(connectWs, 3000);
   }
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") {
-    fetchState();
-    connectWs();
-  }
+  if (document.visibilityState === "visible") { fetchState(); connectWs(); }
 });
 
 fetchState();
 connectWs();
 setInterval(() => {
+  const age = Math.floor((Date.now() - lastSyncTs) / 1000);
+  const badge = document.getElementById("syncAgeBadge");
+  if (badge) badge.textContent = age + "s";
   if (document.hidden) return;
   if (ws && ws.readyState === WebSocket.OPEN) ws.send('{"type":"ping"}');
   else fetchState();
-}, 4000);
+}, 2000);
 </script>
 </body>
 </html>`;

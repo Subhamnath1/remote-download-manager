@@ -325,3 +325,117 @@ test("rebuilt Live View UI has valid inline JS, fonts, motion modes, responsive 
   assert.doesNotMatch(html, /onclick="hashFile\(/);
 });
 
+test("Nexus v4 UI executes cleanly in mock DOM and keeps fleet device order deterministic", () => {
+  const html = renderLiveViewHtml({ token: "tok123", initialDevice: "", initialGid: "" });
+  assert.match(html, /Nexus v4/);
+  assert.match(html, /data-theme="obsidian"/);
+  assert.match(html, /view-automation/);
+  assert.match(html, /view-studio/);
+  assert.match(html, /hub_audit/);
+  assert.match(html, /flex: 0 0 228px; width: 228px/);
+
+  const match = html.match(/<script>([\s\S]*)<\/script>/);
+  assert.ok(match && match[1]);
+
+  // Minimal DOM mock to actually run the entire inline script without errors
+  function makeEl(tag = "div") {
+    const children: any[] = [];
+    const attrs: Record<string, string> = {};
+    const cls = new Set<string>();
+    const el: any = {
+      tagName: tag.toUpperCase(),
+      children,
+      dataset: {},
+      style: {},
+      value: "",
+      textContent: "",
+      innerHTML: "",
+      classList: {
+        add: (...c: string[]) => c.forEach((x) => cls.add(x)),
+        remove: (...c: string[]) => c.forEach((x) => cls.delete(x)),
+        toggle: (c: string, f?: boolean) => (f === undefined ? (cls.has(c) ? cls.delete(c) : cls.add(c)) : f ? cls.add(c) : cls.delete(c)),
+        contains: (c: string) => cls.has(c),
+      },
+      setAttribute: (k: string, v: string) => { attrs[k] = String(v); },
+      getAttribute: (k: string) => attrs[k] ?? null,
+      addEventListener: () => {},
+      querySelector: (sel: string) => {
+        if (sel === ".dc-title" || sel === ".dc-right" || sel === ".dev-card-sub" || sel === ".mini-fill") {
+          return makeEl("span");
+        }
+        return null;
+      },
+      appendChild: (c: any) => { children.push(c); return c; },
+      insertBefore: (c: any, ref: any) => {
+        const idx = children.indexOf(c);
+        if (idx >= 0) children.splice(idx, 1);
+        const rIdx = ref ? children.indexOf(ref) : -1;
+        if (rIdx >= 0) children.splice(rIdx, 0, c);
+        else children.push(c);
+        return c;
+      },
+      remove: () => {},
+      focus: () => {},
+      closest: () => null,
+    };
+    return el;
+  }
+
+  const els = new Map<string, any>();
+  const getEl = (id: string) => {
+    if (!els.has(id)) els.set(id, makeEl("div"));
+    return els.get(id);
+  };
+  const mockDoc = {
+    documentElement: makeEl("html"),
+    hidden: false,
+    visibilityState: "visible",
+    getElementById: getEl,
+    querySelectorAll: () => [],
+    createElement: (t: string) => makeEl(t),
+    addEventListener: () => {},
+  };
+
+  const runner = new Function(
+    "document",
+    "window",
+    "localStorage",
+    "location",
+    "fetch",
+    "WebSocket",
+    "setInterval",
+    "setTimeout",
+    "clearTimeout",
+    match[1] + "\nreturn { renderFleet, getFleetEl: () => document.getElementById('fleetStrip') };"
+  );
+
+  const api = runner(
+    mockDoc,
+    {},
+    { getItem: () => null, setItem: () => {} },
+    { protocol: "https:", host: "example.workers.dev" },
+    () => Promise.resolve({ ok: false }),
+    undefined,
+    () => 1,
+    () => 1,
+    () => {}
+  );
+
+  // Feed devices in reversed order across two ticks; fleet DOM order must remain identical (online, name asc)
+  api.renderFleet([
+    { device_id: "phone-1", name: "Secondary Android", online: 1, download_speed: 500, free_bytes: 1000, total_bytes: 2000 },
+    { device_id: "RMX3511", name: "RMX3511", online: 1, download_speed: 100, free_bytes: 1000, total_bytes: 2000 },
+  ]);
+  const order1 = api.getFleetEl().children.map((c: any) => c.dataset.pickDevice);
+
+  api.renderFleet([
+    { device_id: "RMX3511", name: "RMX3511", online: 1, download_speed: 9000, free_bytes: 1000, total_bytes: 2000 },
+    { device_id: "phone-1", name: "Secondary Android", online: 1, download_speed: 0, free_bytes: 1000, total_bytes: 2000 },
+  ]);
+  const order2 = api.getFleetEl().children.map((c: any) => c.dataset.pickDevice);
+
+  assert.deepEqual(order1, ["", "RMX3511", "phone-1"]);
+  assert.deepEqual(order2, ["", "RMX3511", "phone-1"]);
+});
+
+
