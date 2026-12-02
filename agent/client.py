@@ -96,6 +96,7 @@ class DeviceAgent:
         self._wake_event = asyncio.Event()
         self._last_low_disk_alert = 0.0
         self._last_low_bat_alert = 0.0
+        self._last_bat_check = 0.0
         self._live_until = 0.0
         self._stop_event: asyncio.Event | None = None
         self.restart_requested = False
@@ -604,12 +605,13 @@ class DeviceAgent:
                 },
             )
 
-        if (now - self._last_low_bat_alert) > 1800:
-            bat = await self._tools.get_battery_status()
+        if (now - self._last_bat_check) >= 300:
+            self._last_bat_check = now
+            bat = await self._tools.get_battery_status(prefer_sysfs=True)
             if bat.get("ok") and "percentage" in bat:
                 pct = int(bat["percentage"])
                 status = str(bat.get("status", "")).upper()
-                if pct <= 15 and status != "CHARGING":
+                if pct <= 15 and status != "CHARGING" and (now - self._last_low_bat_alert) > 1800:
                     self._last_low_bat_alert = now
                     await self._safe_ws_send(
                         ws,
@@ -620,6 +622,9 @@ class DeviceAgent:
                             "message": f"🔋 Low battery warning: {pct}% ({bat.get('status')})",
                         },
                     )
+            elif not bat.get("ok"):
+                # Back off 30m if Termux:API battery check failed/timed out
+                self._last_bat_check = now + 1500
 
     async def _sleep_or_stop(self, stop_event: asyncio.Event, delay: float) -> None:
         try:

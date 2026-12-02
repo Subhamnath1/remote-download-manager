@@ -381,3 +381,38 @@ async def test_agent_shell_exec_tool(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert resp["data"]["ok"] is True
     assert "hello_termux" in resp["data"]["stdout"]
 
+
+async def test_health_alerts_throttles_battery_polling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "CLOUDFLARE_HUB_WS_URL=wss://hub.example.workers.dev/ws/device\n"
+        "DEVICE_AUTH_TOKEN=devsecret\n"
+        "DEVICE_ID=phone-1\n"
+        "ARIA2_RPC_SECRET=aria2sec\n",
+        encoding="utf-8",
+    )
+    for var in ("CLOUDFLARE_HUB_WS_URL", "DEVICE_AUTH_TOKEN", "DEVICE_ID", "ARIA2_RPC_SECRET"):
+        monkeypatch.delenv(var, raising=False)
+
+    cfg = load_settings(env_file=env_file, base_dir=tmp_path)
+    agent = DeviceAgent(settings=cfg, service=_StubService())  # type: ignore[arg-type]
+
+    calls: list[bool] = []
+
+    async def fake_bat(prefer_sysfs: bool = False):
+        calls.append(prefer_sysfs)
+        return {"ok": True, "percentage": 85, "status": "DISCHARGING"}
+
+    monkeypatch.setattr(agent._tools, "get_battery_status", fake_bat)
+
+    class _DummyWs:
+        async def send(self, _data: str) -> None:
+            return None
+
+    ws = _DummyWs()
+    dto = {"free_bytes": 10_000_000_000}
+    await agent._check_health_alerts(ws, dto)
+    await agent._check_health_alerts(ws, dto)
+    await agent._check_health_alerts(ws, dto)
+    assert calls == [True]
+

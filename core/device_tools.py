@@ -88,7 +88,7 @@ class DeviceTools:
         system = platform.system().lower()
         termux_err = ""
         if shutil.which("termux-wifi-connectioninfo"):
-            rc, out, err = await self._run_proc("termux-wifi-connectioninfo", timeout=3.5)
+            rc, out, err = await self._run_proc("termux-wifi-connectioninfo", timeout=8.0)
             if rc == 0 and out:
                 try:
                     data = json.loads(out)
@@ -695,17 +695,8 @@ class DeviceTools:
             "load_avg": [round(x, 2) for x in load_avg],
         }
 
-    async def get_battery_status(self) -> dict[str, Any]:
-        """Read Android battery level, temperature, and charging state."""
-        if shutil.which("termux-battery-status"):
-            rc, out, err = await self._run_proc("termux-battery-status", timeout=3.5)
-            if rc == 0 and out:
-                try:
-                    data = json.loads(out)
-                    return {"ok": True, "backend": "termux-api", **data}
-                except json.JSONDecodeError:
-                    pass
-
+    @staticmethod
+    def _read_sysfs_battery() -> dict[str, Any] | None:
         cap_file = Path("/sys/class/power_supply/battery/capacity")
         if cap_file.exists():
             try:
@@ -715,6 +706,27 @@ class DeviceTools:
                 return {"ok": True, "backend": "sysfs", "percentage": pct, "status": status}
             except OSError:
                 pass
+        return None
+
+    async def get_battery_status(self, prefer_sysfs: bool = False) -> dict[str, Any]:
+        """Read Android battery level, temperature, and charging state."""
+        if prefer_sysfs:
+            sysfs_data = self._read_sysfs_battery()
+            if sysfs_data is not None:
+                return sysfs_data
+
+        if shutil.which("termux-battery-status"):
+            rc, out, err = await self._run_proc("termux-battery-status", timeout=10.0)
+            if rc == 0 and out:
+                try:
+                    data = json.loads(out)
+                    return {"ok": True, "backend": "termux-api", **data}
+                except json.JSONDecodeError:
+                    pass
+
+        sysfs_data = self._read_sysfs_battery()
+        if sysfs_data is not None:
+            return sysfs_data
 
         return {"ok": False, "error": "Battery telemetry unavailable (install Termux:API companion app on Android)."}
 
