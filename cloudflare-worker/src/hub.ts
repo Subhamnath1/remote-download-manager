@@ -21,7 +21,19 @@ import {
   renderTaskCard,
   type InlineButton,
 } from "./renderer.js";
-import { extractUrls, isValidDeviceId, parseCallbackData } from "./router_utils.js";
+import {
+  extractUrls,
+  isValidDeviceId,
+  parseCallbackData,
+} from "./router_utils.js";
+import {
+  attachDeviceSocketMeta,
+  getActiveDeviceSockets,
+  markSocketSuperseded,
+  readSocketAttachment,
+  safeWebSocketClose,
+  safeWebSocketSend,
+} from "./socket_utils.js";
 import {
   TelegramClient,
   type TelegramCallbackQuery,
@@ -39,6 +51,9 @@ import type {
 } from "./types.js";
 
 interface PendingRpc {
+  deviceId: string;
+  connId: string | null;
+  action: string;
   resolve: (msg: Extract<AgentInboundMessage, { type: "rpc_result" }>) => void;
   reject: (err: Error) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -221,16 +236,16 @@ export class DeviceHub extends DurableObject<Env> {
     );
   }
 
+  private getOpenDeviceSockets(deviceId: string, excludeWs?: WebSocket): WebSocket[] {
+    return getActiveDeviceSockets(this.ctx.getWebSockets(deviceId), excludeWs);
+  }
+
   private broadcastLiveState(): void {
-    const viewers = this.ctx.getWebSockets("live-viewer");
+    const viewers = getActiveDeviceSockets(this.ctx.getWebSockets("live-viewer"));
     if (viewers.length === 0) return;
     const payload = JSON.stringify(this.getLiveStatePayload());
     for (const ws of viewers) {
-      try {
-        ws.send(payload);
-      } catch {
-        // Ignore stale viewer sockets
-      }
+      safeWebSocketSend(ws, payload);
     }
   }
 
@@ -242,12 +257,8 @@ export class DeviceHub extends DurableObject<Env> {
     } satisfies HubOutboundCommand);
     for (const dev of this.listDevices()) {
       if (dev.online !== 1) continue;
-      for (const sock of this.ctx.getWebSockets(dev.device_id)) {
-        try {
-          sock.send(msg);
-        } catch {
-          // Ignore
-        }
+      for (const sock of this.getOpenDeviceSockets(dev.device_id)) {
+        safeWebSocketSend(sock, msg);
       }
     }
   }
@@ -352,7 +363,7 @@ export class DeviceHub extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, ["live-viewer"]);
-    server.send(JSON.stringify(this.getLiveStatePayload()));
+    safeWebSocketSend(server, JSON.stringify(this.getLiveStatePayload()));
     this.notifyDevicesLiveMode(true, 45);
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -457,16 +468,14 @@ export class DeviceHub extends DurableObject<Env> {
     }
 
     for (const oldSocket of this.ctx.getWebSockets(deviceId)) {
-      try {
-        oldSocket.close(1000, "Replaced by new device connection");
-      } catch {
-        // Ignore
-      }
+      markSocketSuperseded(oldSocket);
+      safeWebSocketClose(oldSocket, 1000, "Replaced by new device connection");
     }
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, [deviceId]);
+    attachDeviceSocketMeta(server, crypto.randomUUID(), Date.now());
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -475,11 +484,7 @@ export class DeviceHub extends DurableObject<Env> {
     const tags = this.ctx.getTags(ws);
     if (tags.includes("live-viewer")) {
       this.notifyDevicesLiveMode(true, 45);
-      try {
-        ws.send(JSON.stringify(this.getLiveStatePayload()));
-      } catch {
-        // Ignore
-      }
+      safeWebSocketSend(ws, JSON.stringify(this.getLiveStatePayload()));
       return;
     }
 
@@ -488,6 +493,21 @@ export class DeviceHub extends DurableObject<Env> {
     try {
       parsed = JSON.parse(raw) as AgentInboundMessage;
     } catch {
+      return;
+    }
+
+    if (parsed.type === "rpc_result") {
+      const pending = this.pendingRpcs.get(parsed.request_id);
+      if (pending) {
+        clearTimeout(pending.timer);
+        this.pendingRpcs.delete(parsed.request_id);
+        pending.resolve(parsed);
+      }
+      return;
+    }
+
+    const att = readSocketAttachment(ws);
+    if (att?.superseded) {
       return;
     }
 
@@ -505,10 +525,13 @@ export class DeviceHub extends DurableObject<Env> {
           `✅ 📱 <code>${escapeHtml(parsed.device.device_id)}</code> updated &amp; restarted (<code>${escapeHtml(fromC)}</code> → <code>${escapeHtml(toC)}</code>)!`,
         );
       }
-      if (parsed.type === "heartbeat") {
-        ws.send(JSON.stringify({ type: "ack", ts: Date.now() } satisfies HubOutboundCommand));
-      } else if (this.ctx.getWebSockets("live-viewer").length > 0) {
-        ws.send(
+      safeWebSocketSend(
+        ws,
+        JSON.stringify({ type: "ack", ts: Date.now() } satisfies HubOutboundCommand),
+      );
+      if (parsed.type === "hello" && getActiveDeviceSockets(this.ctx.getWebSockets("live-viewer")).length > 0) {
+        safeWebSocketSend(
+          ws,
           JSON.stringify({
             type: "set_live_mode",
             enabled: true,
@@ -536,29 +559,34 @@ export class DeviceHub extends DurableObject<Env> {
       }
       return;
     }
-
-    if (parsed.type === "rpc_result") {
-      const pending = this.pendingRpcs.get(parsed.request_id);
-      if (pending) {
-        clearTimeout(pending.timer);
-        this.pendingRpcs.delete(parsed.request_id);
-        pending.resolve(parsed);
-      }
-    }
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
     this.ensureSchema();
+    const att = readSocketAttachment(ws);
     for (const tag of this.ctx.getTags(ws)) {
       if (tag === "live-viewer") continue;
-      if (this.ctx.getWebSockets(tag).length <= 1) {
+      const remaining = this.getOpenDeviceSockets(tag, ws);
+      if (remaining.length === 0) {
         this.ctx.storage.sql.exec("UPDATE devices SET online = 0 WHERE device_id = ?", tag);
+      }
+      for (const [reqId, pending] of this.pendingRpcs.entries()) {
+        if (pending.deviceId !== tag) continue;
+        const sameSocket = Boolean(att?.connId && pending.connId === att.connId);
+        if (sameSocket || remaining.length === 0) {
+          clearTimeout(pending.timer);
+          this.pendingRpcs.delete(reqId);
+          pending.reject(
+            new Error(`Device '${tag}' disconnected while running '${pending.action}'. Please try again.`),
+          );
+        }
       }
     }
     this.broadcastLiveState();
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
+    markSocketSuperseded(ws);
     await this.webSocketClose(ws);
   }
 
@@ -595,9 +623,14 @@ export class DeviceHub extends DurableObject<Env> {
 
   private listDevices(): StoredDevice[] {
     const socketsOpen = new Set<string>();
-    for (const row of this.ctx.storage.sql.exec("SELECT device_id FROM devices")) {
+    for (const row of this.ctx.storage.sql.exec("SELECT device_id, online FROM devices")) {
       const id = String(row.device_id);
-      if (this.ctx.getWebSockets(id).length > 0) socketsOpen.add(id);
+      const isOpen = this.getOpenDeviceSockets(id).length > 0;
+      if (isOpen) {
+        socketsOpen.add(id);
+      } else if (Number(row.online) === 1) {
+        this.ctx.storage.sql.exec("UPDATE devices SET online = 0 WHERE device_id = ?", id);
+      }
     }
     const rows = this.ctx.storage.sql
       .exec("SELECT * FROM devices ORDER BY online DESC, last_seen DESC")
@@ -676,28 +709,48 @@ export class DeviceHub extends DurableObject<Env> {
     payload?: Extract<HubOutboundCommand, { type: "rpc" }>["payload"],
     timeoutMs = 25000,
   ): Promise<Extract<AgentInboundMessage, { type: "rpc_result" }>> {
-    const sockets = this.ctx.getWebSockets(deviceId);
+    const sockets = this.getOpenDeviceSockets(deviceId);
     if (sockets.length === 0) {
+      this.ctx.storage.sql.exec("UPDATE devices SET online = 0 WHERE device_id = ?", deviceId);
+      this.broadcastLiveState();
       throw new Error(`Device '${deviceId}' is offline.`);
     }
 
     const requestId = crypto.randomUUID().slice(0, 12);
     const cmd: HubOutboundCommand = { type: "rpc", request_id: requestId, action, payload };
+    const serialized = JSON.stringify(cmd);
 
+    let sentSocket: WebSocket | null = null;
+    for (const sock of sockets) {
+      if (safeWebSocketSend(sock, serialized)) {
+        sentSocket = sock;
+        break;
+      }
+      markSocketSuperseded(sock);
+      safeWebSocketClose(sock, 1000, "Stale socket failed send");
+    }
+
+    if (!sentSocket) {
+      this.ctx.storage.sql.exec("UPDATE devices SET online = 0 WHERE device_id = ?", deviceId);
+      this.broadcastLiveState();
+      throw new Error(`Device '${deviceId}' is reconnecting (connection closed). Try again in a few seconds.`);
+    }
+
+    const connId = readSocketAttachment(sentSocket)?.connId ?? null;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pendingRpcs.delete(requestId);
         reject(new Error(`Timed out waiting for device '${deviceId}'.`));
       }, timeoutMs);
 
-      this.pendingRpcs.set(requestId, { resolve, reject, timer });
-      try {
-        sockets[0].send(JSON.stringify(cmd));
-      } catch (err) {
-        clearTimeout(timer);
-        this.pendingRpcs.delete(requestId);
-        reject(err instanceof Error ? err : new Error(String(err)));
-      }
+      this.pendingRpcs.set(requestId, {
+        deviceId,
+        connId,
+        action,
+        resolve,
+        reject,
+        timer,
+      });
     });
   }
 
@@ -707,11 +760,15 @@ export class DeviceHub extends DurableObject<Env> {
     args: Record<string, unknown> = {},
     timeoutMs = 30000,
   ): Promise<Record<string, unknown>> {
-    const res = await this.sendRpc(deviceId, "exec_tool", { tool, args }, timeoutMs);
-    if (!res.ok) {
-      return { ok: false, error: res.error || "Tool execution failed" };
+    try {
+      const res = await this.sendRpc(deviceId, "exec_tool", { tool, args }, timeoutMs);
+      if (!res.ok) {
+        return { ok: false, error: res.error || "Tool execution failed" };
+      }
+      return res.data ?? { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
-    return res.data ?? { ok: true };
   }
 
   private async reconcileDeviceTasks(deviceId: string, tasks: DownloadTaskDTO[]): Promise<void> {
@@ -830,12 +887,27 @@ export class DeviceHub extends DurableObject<Env> {
         await this.telegram.answerCallbackQuery(update.callback_query.id, "Unauthorized.", true);
         return;
       }
-      await this.handleCallback(update.callback_query);
+      try {
+        await this.handleCallback(update.callback_query);
+      } catch (err) {
+        await this.telegram.answerCallbackQuery(
+          update.callback_query.id,
+          err instanceof Error ? err.message : String(err),
+          true,
+        );
+      }
       return;
     }
     const msg = update.message;
     if (!msg || !msg.from || msg.from.id !== authorizedId) return;
-    await this.handleMessage(msg, authorizedId);
+    try {
+      await this.handleMessage(msg, authorizedId);
+    } catch (err) {
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        `❌ <b>Command error:</b> <code>${escapeHtml(err instanceof Error ? err.message : String(err))}</code>`,
+      );
+    }
   }
 
   private async handleMessage(msg: TelegramMessage, userId: number): Promise<void> {
@@ -969,6 +1041,7 @@ export class DeviceHub extends DurableObject<Env> {
 
     if (cmd === "/list") {
       let spawned = 0;
+      const errors: string[] = [];
       for (const dev of online) {
         try {
           const res = await this.sendRpc(dev.device_id, "list_tasks");
@@ -977,12 +1050,13 @@ export class DeviceHub extends DurableObject<Env> {
             await this.spawnTaskCard(msg.chat.id, dev.device_id, task);
             spawned += 1;
           }
-        } catch {
-          // Skip
+        } catch (err) {
+          errors.push(`${dev.device_id}: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
       if (spawned === 0) {
-        await this.telegram.sendMessage(msg.chat.id, "📭 No active or paused downloads across online devices.");
+        const suffix = errors.length > 0 ? `\n\n⚠️ <code>${escapeHtml(errors.join(" | "))}</code>` : "";
+        await this.telegram.sendMessage(msg.chat.id, `📭 No active or paused downloads across online devices.${suffix}`);
       }
       return;
     }
@@ -994,38 +1068,56 @@ export class DeviceHub extends DurableObject<Env> {
         await this.telegram.sendMessage(msg.chat.id, "Usage: <code>/add https://... | custom_name.zip</code>");
         return;
       }
-      const res = await this.sendRpc(devId, "queue_download", {
-        url: urls[0],
-        ...(customName ? { filename: customName } : {}),
-      });
-      if (!res.ok || !res.task) {
-        await this.telegram.sendMessage(msg.chat.id, `❌ Failed: <code>${escapeHtml(res.error || "Unknown")}</code>`);
-      } else {
-        await this.spawnTaskCard(msg.chat.id, devId, res.task);
+      try {
+        const res = await this.sendRpc(devId, "queue_download", {
+          url: urls[0],
+          ...(customName ? { filename: customName } : {}),
+        });
+        if (!res.ok || !res.task) {
+          await this.telegram.sendMessage(msg.chat.id, `❌ Failed: <code>${escapeHtml(res.error || "Unknown")}</code>`);
+        } else {
+          await this.spawnTaskCard(msg.chat.id, devId, res.task);
+        }
+      } catch (err) {
+        await this.telegram.sendMessage(
+          msg.chat.id,
+          `❌ Error talking to <code>${escapeHtml(devId)}</code>: <code>${escapeHtml(err instanceof Error ? err.message : String(err))}</code>`,
+        );
       }
       return;
     }
 
     if (cmd === "/pauseall" || cmd === "/resumeall" || cmd === "/clean") {
       const action = cmd === "/pauseall" ? "pause_all" : cmd === "/resumeall" ? "resume_all" : "purge_stopped";
-      await Promise.allSettled(online.map((d) => this.sendRpc(d.device_id, action)));
-      await this.telegram.sendMessage(msg.chat.id, `✅ Sent <code>${action}</code> to ${online.length} device(s).`);
+      const settled = await Promise.allSettled(online.map((d) => this.sendRpc(d.device_id, action)));
+      const okCount = settled.filter((r) => r.status === "fulfilled" && r.value.ok).length;
+      await this.telegram.sendMessage(
+        msg.chat.id,
+        `✅ Sent <code>${action}</code> to ${okCount}/${online.length} device(s).`,
+      );
       return;
     }
 
     if (cmd === "/history") {
-      const res = await this.sendRpc(devId, "list_tasks");
-      const done = (res.tasks ?? []).filter((t) => t.status === "complete" || t.status === "error").slice(0, 12);
-      if (done.length === 0) {
-        await this.telegram.sendMessage(msg.chat.id, "📜 No completed/failed history in aria2 memory.");
-        return;
+      try {
+        const res = await this.sendRpc(devId, "list_tasks");
+        const done = (res.tasks ?? []).filter((t) => t.status === "complete" || t.status === "error").slice(0, 12);
+        if (done.length === 0) {
+          await this.telegram.sendMessage(msg.chat.id, "📜 No completed/failed history in aria2 memory.");
+          return;
+        }
+        const lines = [`📜 <b>Recent History</b> (📱 <code>${escapeHtml(devId)}</code>)`];
+        for (const t of done) {
+          const icon = t.status === "complete" ? "✅" : "❌";
+          lines.push(`${icon} <code>${escapeHtml(t.filename)}</code> (${formatBytes(t.total_length)})`);
+        }
+        await this.telegram.sendMessage(msg.chat.id, lines.join("\n"));
+      } catch (err) {
+        await this.telegram.sendMessage(
+          msg.chat.id,
+          `❌ Error talking to <code>${escapeHtml(devId)}</code>: <code>${escapeHtml(err instanceof Error ? err.message : String(err))}</code>`,
+        );
       }
-      const lines = [`📜 <b>Recent History</b> (📱 <code>${escapeHtml(devId)}</code>)`];
-      for (const t of done) {
-        const icon = t.status === "complete" ? "✅" : "❌";
-        lines.push(`${icon} <code>${escapeHtml(t.filename)}</code> (${formatBytes(t.total_length)})`);
-      }
-      await this.telegram.sendMessage(msg.chat.id, lines.join("\n"));
       return;
     }
 
@@ -1170,6 +1262,10 @@ export class DeviceHub extends DurableObject<Env> {
 
     if (cmd === "/ip") {
       const d = await this.runTool(devId, "ip_info");
+      if (!d.ok) {
+        await this.telegram.sendMessage(msg.chat.id, `❌ ${escapeHtml(String(d.error || "Failed to query IP info"))}`);
+        return;
+      }
       const localIps = Array.isArray(d.local_ips) ? d.local_ips.join(", ") : "--";
       await this.telegram.sendMessage(
         msg.chat.id,
@@ -1229,6 +1325,10 @@ export class DeviceHub extends DurableObject<Env> {
     // --- Storage Sorter commands ---
     if (cmd === "/storage") {
       const d = await this.runTool(devId, "storage_summary");
+      if (!d.ok) {
+        await this.telegram.sendMessage(msg.chat.id, `❌ ${escapeHtml(String(d.error || "Storage unavailable"))}`);
+        return;
+      }
       await this.telegram.sendMessage(
         msg.chat.id,
         `💾 <b>Storage Summary</b> (📱 <code>${escapeHtml(devId)}</code>)\n` +
@@ -1257,6 +1357,10 @@ export class DeviceHub extends DurableObject<Env> {
 
     if (cmd === "/largest") {
       const d = await this.runTool(devId, "files_largest", { limit: 12 });
+      if (!d.ok) {
+        await this.telegram.sendMessage(msg.chat.id, `❌ ${escapeHtml(String(d.error || "Failed to list files"))}`);
+        return;
+      }
       const items = (d.items as FileItemDTO[]) ?? [];
       await this.sendCleanupList(msg.chat.id, devId, "🔥 <b>Largest Files (Tap to Delete)</b>", items);
       return;
@@ -1265,6 +1369,10 @@ export class DeviceHub extends DurableObject<Env> {
     if (cmd === "/oldfiles") {
       const days = Number(argText.trim()) || 7;
       const d = await this.runTool(devId, "files_old", { days });
+      if (!d.ok) {
+        await this.telegram.sendMessage(msg.chat.id, `❌ ${escapeHtml(String(d.error || "Failed to list files"))}`);
+        return;
+      }
       const items = (d.items as FileItemDTO[]) ?? [];
       await this.sendCleanupList(msg.chat.id, devId, `⏳ <b>Files Older Than ${days} Days</b>`, items);
       return;
@@ -1272,6 +1380,10 @@ export class DeviceHub extends DurableObject<Env> {
 
     if (cmd === "/orphans") {
       const d = await this.runTool(devId, "files_orphans");
+      if (!d.ok) {
+        await this.telegram.sendMessage(msg.chat.id, `❌ ${escapeHtml(String(d.error || "Failed to scan orphans"))}`);
+        return;
+      }
       const items = (d.items as FileItemDTO[]) ?? [];
       await this.sendCleanupList(msg.chat.id, devId, "🩹 <b>Orphan Partial / .aria2 Files</b>", items);
       return;
@@ -1283,6 +1395,10 @@ export class DeviceHub extends DurableObject<Env> {
         return;
       }
       const d = await this.runTool(devId, "files_search", { query: argText });
+      if (!d.ok) {
+        await this.telegram.sendMessage(msg.chat.id, `❌ ${escapeHtml(String(d.error || "Search failed"))}`);
+        return;
+      }
       const items = (d.items as FileItemDTO[]) ?? [];
       await this.sendCleanupList(msg.chat.id, devId, `🔎 <b>Search: ${escapeHtml(argText)}</b>`, items);
       return;
@@ -1485,6 +1601,10 @@ export class DeviceHub extends DurableObject<Env> {
 
     if (cmd === "/schedules") {
       const d = await this.runTool(devId, "schedule_list");
+      if (!d.ok) {
+        await this.telegram.sendMessage(msg.chat.id, `❌ ${escapeHtml(String(d.error || "Failed to load schedules"))}`);
+        return;
+      }
       const jobs = (d.jobs as Array<Record<string, unknown>>) ?? [];
       if (jobs.length === 0) {
         await this.telegram.sendMessage(msg.chat.id, "🗓 No scheduled downloads.");
@@ -2040,6 +2160,13 @@ export class DeviceHub extends DurableObject<Env> {
     if (deviceId !== "all") {
       this.setPreferredDeviceId(query.from.id, deviceId);
     }
-    await this.handleCommand(mapped[0], mapped[1], fakeMsg, query.from.id);
+    try {
+      await this.handleCommand(mapped[0], mapped[1], fakeMsg, query.from.id);
+    } catch (err) {
+      await this.telegram.sendMessage(
+        message.chat.id,
+        `❌ Error running <code>${escapeHtml(tool)}</code>: <code>${escapeHtml(err instanceof Error ? err.message : String(err))}</code>`,
+      );
+    }
   }
 }

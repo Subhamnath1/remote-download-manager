@@ -100,6 +100,17 @@ class DeviceAgent:
         self._stop_event: asyncio.Event | None = None
         self.restart_requested = False
         self._git_commit: str | None = None
+        self._send_lock: asyncio.Lock | None = None
+        self._last_hub_rx = 0.0
+        self._awaiting_ack_since: float | None = None
+
+    async def _safe_ws_send(self, ws: Any, payload: dict[str, Any], timeout: float = 10.0) -> None:
+        """Serialize and bound WebSocket sends so half-open sockets fail fast."""
+        if self._send_lock is None:
+            self._send_lock = asyncio.Lock()
+        encoded = json.dumps(payload)
+        async with self._send_lock:
+            await asyncio.wait_for(ws.send(encoded), timeout=timeout)
 
     @property
     def _update_marker_path(self) -> Path:
@@ -270,6 +281,10 @@ class DeviceAgent:
         except (DownloadManagerError, KeyError, ValueError) as exc:
             base_resp["ok"] = False
             base_resp["error"] = str(exc)
+        except Exception as exc:
+            logger.exception("Unhandled error in RPC action '%s'", action)
+            base_resp["ok"] = False
+            base_resp["error"] = f"{type(exc).__name__}: {exc}"
 
         return base_resp
 
@@ -387,13 +402,16 @@ class DeviceAgent:
             caption = f"📸 {self._settings.device_name} ({self._settings.device_id}) [{res.get('backend')}]"
             image_bytes = img_path.read_bytes()
 
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                resp = await client.post(
-                    upload_url,
-                    headers={"Authorization": f"Bearer {self._settings.device_auth_token}"},
-                    data={"chat_id": chat_id, "caption": caption},
-                    files={"photo": (img_path.name, image_bytes, "image/png")},
-                )
+            try:
+                async with httpx.AsyncClient(timeout=30.0) as client:
+                    resp = await client.post(
+                        upload_url,
+                        headers={"Authorization": f"Bearer {self._settings.device_auth_token}"},
+                        data={"chat_id": chat_id, "caption": caption},
+                        files={"photo": (img_path.name, image_bytes, "image/png")},
+                    )
+            except (httpx.HTTPError, OSError) as exc:
+                return {"ok": False, "error": f"Upload failed: {exc}"}
             if resp.status_code >= 400:
                 return {"ok": False, "error": f"Upload failed HTTP {resp.status_code}: {resp.text[:200]}"}
             return {"ok": True, "uploaded": True, "backend": res.get("backend"), "size": len(image_bytes)}
@@ -541,27 +559,25 @@ class DeviceAgent:
         for job in self._scheduler.pop_due_jobs():
             try:
                 task = await self._service.queue_download(job.url)
-                await ws.send(
-                    json.dumps(
-                        {
-                            "type": "device_alert",
-                            "device_id": self._settings.device_id,
-                            "level": "info",
-                            "message": f"⏰ Scheduled download started: {task.short_name} (GID {task.gid})",
-                            "task": task_to_dto(task),
-                        }
-                    )
+                await self._safe_ws_send(
+                    ws,
+                    {
+                        "type": "device_alert",
+                        "device_id": self._settings.device_id,
+                        "level": "info",
+                        "message": f"⏰ Scheduled download started: {task.short_name} (GID {task.gid})",
+                        "task": task_to_dto(task),
+                    },
                 )
             except Exception as exc:
-                await ws.send(
-                    json.dumps(
-                        {
-                            "type": "device_alert",
-                            "device_id": self._settings.device_id,
-                            "level": "error",
-                            "message": f"⏰ Scheduled download failed ({job.url}): {exc}",
-                        }
-                    )
+                await self._safe_ws_send(
+                    ws,
+                    {
+                        "type": "device_alert",
+                        "device_id": self._settings.device_id,
+                        "level": "error",
+                        "message": f"⏰ Scheduled download failed ({job.url}): {exc}",
+                    },
                 )
 
     async def _check_health_alerts(self, ws: Any, device_dto: dict[str, Any]) -> None:
@@ -570,15 +586,14 @@ class DeviceAgent:
         free_bytes = int(device_dto.get("free_bytes", 0))
         if 0 < free_bytes < 1_500_000_000 and (now - self._last_low_disk_alert) > 3600:
             self._last_low_disk_alert = now
-            await ws.send(
-                json.dumps(
-                    {
-                        "type": "device_alert",
-                        "device_id": self._settings.device_id,
-                        "level": "warning",
-                        "message": f"💾 Low storage warning: only {free_bytes / (1024**3):.2f} GB free! Use /largest to clear space.",
-                    }
-                )
+            await self._safe_ws_send(
+                ws,
+                {
+                    "type": "device_alert",
+                    "device_id": self._settings.device_id,
+                    "level": "warning",
+                    "message": f"💾 Low storage warning: only {free_bytes / (1024**3):.2f} GB free! Use /largest to clear space.",
+                },
             )
 
         if (now - self._last_low_bat_alert) > 1800:
@@ -588,16 +603,21 @@ class DeviceAgent:
                 status = str(bat.get("status", "")).upper()
                 if pct <= 15 and status != "CHARGING":
                     self._last_low_bat_alert = now
-                    await ws.send(
-                        json.dumps(
-                            {
-                                "type": "device_alert",
-                                "device_id": self._settings.device_id,
-                                "level": "warning",
-                                "message": f"🔋 Low battery warning: {pct}% ({bat.get('status')})",
-                            }
-                        )
+                    await self._safe_ws_send(
+                        ws,
+                        {
+                            "type": "device_alert",
+                            "device_id": self._settings.device_id,
+                            "level": "warning",
+                            "message": f"🔋 Low battery warning: {pct}% ({bat.get('status')})",
+                        },
                     )
+
+    async def _sleep_or_stop(self, stop_event: asyncio.Event, delay: float) -> None:
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=delay)
+        except asyncio.TimeoutError:
+            pass
 
     async def run_forever(self, stop_event: asyncio.Event) -> None:
         """Maintain a persistent outbound WebSocket connection with auto-reconnect."""
@@ -618,10 +638,15 @@ class DeviceAgent:
                 async with ws_connect(
                     ws_url,
                     additional_headers=headers,
-                    ping_interval=20,
-                    ping_timeout=20,
+                    ping_interval=15,
+                    ping_timeout=10,
+                    open_timeout=15,
+                    close_timeout=5,
+                    happy_eyeballs_delay=0.25,
                 ) as ws:
                     backoff = 2
+                    self._last_hub_rx = time.monotonic()
+                    self._awaiting_ack_since = None
                     device_dto, tasks = await self.collect_snapshot()
                     hello_payload: dict[str, Any] = {
                         "type": "hello",
@@ -637,7 +662,7 @@ class DeviceAgent:
                             pass
                         finally:
                             self._update_marker_path.unlink(missing_ok=True)
-                    await ws.send(json.dumps(hello_payload))
+                    await self._safe_ws_send(ws, hello_payload)
                     logger.info("Connected to Cloudflare Hub as '%s'", self._settings.device_id)
 
                     recv_task = asyncio.create_task(self._recv_loop(ws, stop_event))
@@ -648,38 +673,65 @@ class DeviceAgent:
                     )
                     for task in pending:
                         task.cancel()
+                    if pending:
+                        await asyncio.gather(*pending, return_exceptions=True)
                     for task in done:
                         exc = task.exception()
                         if exc and not isinstance(exc, asyncio.CancelledError):
                             raise exc
-            except (WebSocketException, OSError) as exc:
+            except (WebSocketException, OSError, TimeoutError) as exc:
                 if stop_event.is_set():
                     break
                 logger.warning("Hub connection dropped (%s). Reconnecting in %ds...", exc, backoff)
-                await asyncio.sleep(backoff)
-                backoff = min(30, backoff * 2)
+                await self._sleep_or_stop(stop_event, backoff)
+                backoff = min(15, backoff * 2)
             except Exception:
                 if stop_event.is_set():
                     break
                 logger.exception("Unexpected agent error; reconnecting in %ds", backoff)
-                await asyncio.sleep(backoff)
-                backoff = min(30, backoff * 2)
+                await self._sleep_or_stop(stop_event, backoff)
+                backoff = min(15, backoff * 2)
+
+    async def _run_and_reply_rpc(self, ws: Any, msg: dict[str, Any]) -> None:
+        try:
+            resp = await self.handle_rpc_command(msg)
+            await self._safe_ws_send(ws, resp)
+        except asyncio.CancelledError:
+            raise
+        except (WebSocketException, OSError, TimeoutError) as exc:
+            logger.warning("Failed sending RPC result (%s); closing socket to reconnect.", exc)
+            try:
+                await ws.close()
+            except Exception:
+                pass
+        except Exception:
+            logger.exception("Unexpected error dispatching RPC response")
 
     async def _recv_loop(self, ws: Any, stop_event: asyncio.Event) -> None:
-        while not stop_event.is_set():
-            raw = await ws.recv()
-            msg = json.loads(raw)
-            msg_type = msg.get("type")
-            if msg_type == "rpc":
-                resp = await self.handle_rpc_command(msg)
-                await ws.send(json.dumps(resp))
-            elif msg_type == "set_live_mode":
-                if msg.get("enabled"):
-                    ttl = float(msg.get("ttl_seconds", 45))
-                    self._live_until = time.monotonic() + max(5.0, min(120.0, ttl))
-                    self.wake()
-                else:
-                    self._live_until = 0.0
+        rpc_tasks: set[asyncio.Task[None]] = set()
+        try:
+            while not stop_event.is_set():
+                raw = await ws.recv()
+                self._last_hub_rx = time.monotonic()
+                self._awaiting_ack_since = None
+                msg = json.loads(raw)
+                msg_type = msg.get("type")
+                if msg_type == "rpc":
+                    task = asyncio.create_task(self._run_and_reply_rpc(ws, msg))
+                    rpc_tasks.add(task)
+                    task.add_done_callback(rpc_tasks.discard)
+                elif msg_type == "set_live_mode":
+                    if msg.get("enabled"):
+                        ttl = float(msg.get("ttl_seconds", 45))
+                        self._live_until = time.monotonic() + max(5.0, min(120.0, ttl))
+                        self.wake()
+                    else:
+                        self._live_until = 0.0
+        finally:
+            for task in list(rpc_tasks):
+                task.cancel()
+            if rpc_tasks:
+                await asyncio.gather(*rpc_tasks, return_exceptions=True)
 
     def _next_poll_interval(self, has_active: bool) -> float:
         if time.monotonic() < self._live_until:
@@ -688,21 +740,25 @@ class DeviceAgent:
 
     async def _heartbeat_loop(self, ws: Any, stop_event: asyncio.Event) -> None:
         while not stop_event.is_set():
+            if self._awaiting_ack_since is not None and (time.monotonic() - self._awaiting_ack_since) > 20.0:
+                raise ConnectionError("Hub heartbeat ack timed out (stale network connection)")
+
             await self._process_due_schedules(ws)
             device_dto, tasks = await self.collect_snapshot()
             for evt in self.detect_task_events(tasks):
-                await ws.send(json.dumps(evt))
+                await self._safe_ws_send(ws, evt)
             await self._check_health_alerts(ws, device_dto)
 
-            await ws.send(
-                json.dumps(
-                    {
-                        "type": "heartbeat",
-                        "device": device_dto,
-                        "tasks": [task_to_dto(t) for t in tasks],
-                    }
-                )
+            await self._safe_ws_send(
+                ws,
+                {
+                    "type": "heartbeat",
+                    "device": device_dto,
+                    "tasks": [task_to_dto(t) for t in tasks],
+                },
             )
+            if self._awaiting_ack_since is None:
+                self._awaiting_ack_since = time.monotonic()
             has_active = any(t.status in {TaskStatus.ACTIVE, TaskStatus.WAITING} for t in tasks)
             interval = self._next_poll_interval(has_active)
             await self._wait_next(stop_event, interval)
@@ -714,9 +770,11 @@ class DeviceAgent:
         try:
             await asyncio.wait({stop_t, wake_t}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
         finally:
-            for t in (stop_t, wake_t):
-                if not t.done():
-                    t.cancel()
+            pending = [t for t in (stop_t, wake_t) if not t.done()]
+            for t in pending:
+                t.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
 
 
 async def _run_agent_async(settings: Settings) -> int:

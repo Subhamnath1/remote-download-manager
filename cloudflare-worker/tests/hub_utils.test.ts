@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { BOT_COMMANDS, renderControlCenter } from "../src/commands_catalog.js";
-import { formatStorageBrowser, formatWifiScan } from "../src/feature_handlers.js";
+import { formatStorageBrowser, formatSysInfo, formatWifiScan } from "../src/feature_handlers.js";
 import { renderLiveViewHtml } from "../src/live_ui.js";
 import {
   buildTaskKeyboard,
@@ -18,6 +18,12 @@ import {
   isValidDeviceId,
   parseCallbackData,
 } from "../src/router_utils.js";
+import {
+  attachDeviceSocketMeta,
+  getActiveDeviceSockets,
+  markSocketSuperseded,
+  safeWebSocketSend,
+} from "../src/socket_utils.js";
 import type { DownloadTaskDTO, StoredDevice } from "../src/types.js";
 
 test("callback encoding stays under Telegram 64-byte limit and roundtrips", () => {
@@ -177,4 +183,81 @@ test("Live View URL button, /update command, and Live View HTML render cleanly",
   assert.match(html, /\/ws\/live/);
   assert.match(html, /\/api\/live\/action/);
   assert.match(html, /self_update/);
+});
+
+function makeFakeSocket(opts: {
+  readyState: number;
+  throwOnSend?: boolean;
+}): WebSocket & { sent: string[] } {
+  let attachment: unknown = null;
+  const sent: string[] = [];
+  const fake = {
+    readyState: opts.readyState,
+    sent,
+    send(data: string) {
+      if (opts.throwOnSend || fake.readyState !== 1) {
+        throw new TypeError("Can't call WebSocket send() after close().");
+      }
+      sent.push(data);
+    },
+    close() {
+      fake.readyState = 3;
+    },
+    serializeAttachment(val: unknown) {
+      attachment = val;
+    },
+    deserializeAttachment() {
+      return attachment;
+    },
+  };
+  return fake as unknown as WebSocket & { sent: string[] };
+}
+
+test("getActiveDeviceSockets filters closed/superseded sockets and picks newest open socket", () => {
+  const closingOld = makeFakeSocket({ readyState: 2, throwOnSend: true });
+  attachDeviceSocketMeta(closingOld, "c1", 1000);
+  markSocketSuperseded(closingOld);
+
+  const openSuperseded = makeFakeSocket({ readyState: 1 });
+  attachDeviceSocketMeta(openSuperseded, "c2", 1500);
+  markSocketSuperseded(openSuperseded);
+
+  const liveOlder = makeFakeSocket({ readyState: 1 });
+  attachDeviceSocketMeta(liveOlder, "c3", 2000);
+
+  const liveNewest = makeFakeSocket({ readyState: 1 });
+  attachDeviceSocketMeta(liveNewest, "c4", 3000);
+
+  const active = getActiveDeviceSockets([closingOld, openSuperseded, liveOlder, liveNewest]);
+  assert.equal(active.length, 2);
+  assert.equal(active[0], liveNewest);
+  assert.equal(active[1], liveOlder);
+
+  // Excluding liveNewest (e.g. during webSocketClose) still preserves liveOlder
+  const remaining = getActiveDeviceSockets([closingOld, liveOlder, liveNewest], liveNewest);
+  assert.deepEqual(remaining, [liveOlder]);
+
+  // Without attachments, later index in array wins over earlier index
+  const anonOld = makeFakeSocket({ readyState: 1 });
+  const anonNew = makeFakeSocket({ readyState: 1 });
+  assert.deepEqual(getActiveDeviceSockets([anonOld, anonNew]), [anonNew, anonOld]);
+});
+
+test("safeWebSocketSend never throws on closed or throwing sockets", () => {
+  const closedSock = makeFakeSocket({ readyState: 3 });
+  assert.equal(safeWebSocketSend(closedSock, '{"type":"rpc"}'), false);
+
+  const staleThrowingSock = makeFakeSocket({ readyState: 1, throwOnSend: true });
+  assert.equal(safeWebSocketSend(staleThrowingSock, '{"type":"rpc"}'), false);
+
+  const openSock = makeFakeSocket({ readyState: 1 });
+  assert.equal(safeWebSocketSend(openSock, '{"type":"ack"}'), true);
+  assert.deepEqual(openSock.sent, ['{"type":"ack"}']);
+});
+
+test("formatSysInfo renders error cleanly when tool returns ok=false", () => {
+  const out = formatSysInfo("RMX3511", { ok: false, error: "Device 'RMX3511' is offline." });
+  assert.match(out, /System Health Error/);
+  assert.match(out, /RMX3511/);
+  assert.match(out, /offline/);
 });

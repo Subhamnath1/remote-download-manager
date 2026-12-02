@@ -191,3 +191,165 @@ async def test_agent_live_mode_interval_and_self_update(tmp_path: Path, monkeypa
 
     await asyncio.sleep(0.5)
     assert agent._stop_event.is_set()
+
+
+async def test_agent_rpc_catches_unexpected_tool_exception(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "CLOUDFLARE_HUB_WS_URL=wss://hub.example.workers.dev/ws/device\n"
+        "DEVICE_AUTH_TOKEN=devsecret\n"
+        "DEVICE_ID=RMX3511\n"
+        "ARIA2_RPC_SECRET=aria2sec\n",
+        encoding="utf-8",
+    )
+    for var in ("CLOUDFLARE_HUB_WS_URL", "DEVICE_AUTH_TOKEN", "DEVICE_ID", "ARIA2_RPC_SECRET"):
+        monkeypatch.delenv(var, raising=False)
+
+    cfg = load_settings(env_file=env_file, base_dir=tmp_path)
+    agent = DeviceAgent(settings=cfg, service=_StubService())  # type: ignore[arg-type]
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("transient network failure")
+
+    monkeypatch.setattr(agent, "execute_tool", boom)
+    resp = await agent.handle_rpc_command(
+        {"type": "rpc", "request_id": "r_err", "action": "exec_tool", "payload": {"tool": "speedtest"}}
+    )
+    assert resp["ok"] is False
+    assert "RuntimeError: transient network failure" in resp["error"]
+
+
+async def test_agent_concurrent_rpcs_and_ack_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "CLOUDFLARE_HUB_WS_URL=wss://hub.example.workers.dev/ws/device\n"
+        "DEVICE_AUTH_TOKEN=devsecret\n"
+        "DEVICE_ID=RMX3511\n"
+        "ARIA2_RPC_SECRET=aria2sec\n",
+        encoding="utf-8",
+    )
+    for var in ("CLOUDFLARE_HUB_WS_URL", "DEVICE_AUTH_TOKEN", "DEVICE_ID", "ARIA2_RPC_SECRET"):
+        monkeypatch.delenv(var, raising=False)
+
+    cfg = load_settings(env_file=env_file, base_dir=tmp_path)
+    agent = DeviceAgent(settings=cfg, service=_StubService())  # type: ignore[arg-type]
+
+    slow_started = asyncio.Event()
+    release_slow = asyncio.Event()
+
+    async def fake_execute_tool(tool_name: str, args: dict):
+        if tool_name == "slow_tool":
+            slow_started.set()
+            await release_slow.wait()
+            return {"ok": True, "done": "slow"}
+        return {"ok": True, "done": "fast"}
+
+    monkeypatch.setattr(agent, "execute_tool", fake_execute_tool)
+
+    incoming = asyncio.Queue()
+    sent: list[dict] = []
+
+    class _FakeWs:
+        async def recv(self):
+            item = await incoming.get()
+            if item is None:
+                raise asyncio.CancelledError
+            return item
+
+        async def send(self, raw: str):
+            sent.append(json.loads(raw))
+
+        async def close(self):
+            pass
+
+    stop_event = asyncio.Event()
+    ws = _FakeWs()
+    recv_task = asyncio.create_task(agent._recv_loop(ws, stop_event))
+
+    await incoming.put(json.dumps({"type": "rpc", "request_id": "slow1", "action": "exec_tool", "payload": {"tool": "slow_tool"}}))
+    await asyncio.wait_for(slow_started.wait(), timeout=2.0)
+
+    # Fast RPC must complete while slow1 is still blocked
+    await incoming.put(json.dumps({"type": "rpc", "request_id": "fast1", "action": "exec_tool", "payload": {"tool": "fast_tool"}}))
+    for _ in range(40):
+        if any(m.get("request_id") == "fast1" for m in sent):
+            break
+        await asyncio.sleep(0.02)
+    assert any(m.get("request_id") == "fast1" and m["ok"] for m in sent)
+    assert not any(m.get("request_id") == "slow1" for m in sent)
+
+    release_slow.set()
+    for _ in range(40):
+        if any(m.get("request_id") == "slow1" for m in sent):
+            break
+        await asyncio.sleep(0.02)
+    assert any(m.get("request_id") == "slow1" and m["ok"] for m in sent)
+
+    stop_event.set()
+    await incoming.put(None)
+    await asyncio.gather(recv_task, return_exceptions=True)
+
+    # Verify stale half-open ack timeout triggers ConnectionError in _heartbeat_loop
+    hb_stop = asyncio.Event()
+    agent._awaiting_ack_since = time.monotonic() - 25.0
+    with pytest.raises(ConnectionError, match="ack timed out"):
+        await agent._heartbeat_loop(ws, hb_stop)
+
+
+async def test_agent_run_forever_reconnects_after_drop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from websockets.asyncio.server import serve as ws_serve
+
+    connections: list[int] = []
+    rpc_verified = asyncio.Event()
+    stop_event = asyncio.Event()
+
+    async def server_handler(ws):
+        conn_num = len(connections) + 1
+        connections.append(conn_num)
+        hello_raw = await ws.recv()
+        hello = json.loads(hello_raw)
+        assert hello["type"] == "hello"
+        assert hello["device"]["device_id"] == "RMX3511"
+
+        if conn_num == 1:
+            # Simulate abrupt network drop (e.g. phone switches Wi-Fi)
+            await ws.close(1011, "Simulated network switch")
+            return
+
+        # Second connection: send an RPC and verify result comes back
+        await ws.send(json.dumps({"type": "rpc", "request_id": "ping1", "action": "get_status", "payload": {}}))
+        while True:
+            msg = json.loads(await ws.recv())
+            if msg.get("type") == "rpc_result" and msg.get("request_id") == "ping1":
+                assert msg["ok"] is True
+                rpc_verified.set()
+                stop_event.set()
+                break
+
+    async with ws_serve(server_handler, "127.0.0.1", 0) as srv:
+        port = srv.sockets[0].getsockname()[1]
+        env_file = tmp_path / ".env"
+        env_file.write_text(
+            f"CLOUDFLARE_HUB_WS_URL=ws://127.0.0.1:{port}/ws/device\n"
+            "DEVICE_AUTH_TOKEN=devsecret\n"
+            "DEVICE_ID=RMX3511\n"
+            "ARIA2_RPC_SECRET=aria2sec\n",
+            encoding="utf-8",
+        )
+        for var in ("CLOUDFLARE_HUB_WS_URL", "DEVICE_AUTH_TOKEN", "DEVICE_ID", "ARIA2_RPC_SECRET"):
+            monkeypatch.delenv(var, raising=False)
+
+        cfg = load_settings(env_file=env_file, base_dir=tmp_path)
+        agent = DeviceAgent(settings=cfg, service=_StubService())  # type: ignore[arg-type]
+
+        # Speed up sleep in test so reconnect happens immediately
+        async def fast_sleep(_stop, _delay):
+            await asyncio.sleep(0.05)
+
+        monkeypatch.setattr(agent, "_sleep_or_stop", fast_sleep)
+
+        runner = asyncio.create_task(agent.run_forever(stop_event))
+        await asyncio.wait_for(rpc_verified.wait(), timeout=5.0)
+        await asyncio.wait_for(runner, timeout=5.0)
+        assert len(connections) >= 2
+

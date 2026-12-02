@@ -141,6 +141,9 @@ export function formatStorageBrowser(
 }
 
 export function formatSysInfo(deviceId: string, data: Record<string, unknown>): string {
+  if (!data.ok) {
+    return `🧠 <b>System Health Error</b> (📱 <code>${escapeHtml(deviceId)}</code>)\n<code>${escapeHtml(String(data.error || "Unavailable"))}</code>`;
+  }
   const totalMem = Number(data.mem_total || 0);
   const availMem = Number(data.mem_available || 0);
   const usedMem = Math.max(0, totalMem - availMem);

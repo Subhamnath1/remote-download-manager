@@ -97,18 +97,31 @@ class DeviceTools:
         # Android / Linux fallback without Termux:API
         if shutil.which("ip"):
             rc, out, _ = await self._run_proc("ip", "-4", "-o", "addr", "show", "wlan0", timeout=3.0)
+            if rc != 0 or not out:
+                rc, out, _ = await self._run_proc("ip", "-4", "-o", "addr", "show", "up", "scope", "global", timeout=3.0)
             if rc == 0 and out:
-                ip_match = re.search(r"inet\s+(\d+\.\d+\.\d+\.\d+)/", out)
+                first_line = out.splitlines()[0]
+                iface_match = re.match(r"\d+:\s+([^\s:]+)", first_line)
+                iface_name = iface_match.group(1) if iface_match else "wlan0"
+                ip_match = re.search(r"inet\s+(\d+\.\d+\.\d+\.\d+)/", first_line)
                 info: dict[str, Any] = {
                     "ok": True,
                     "backend": "ip+proc",
-                    "ssid": "Connected (install Termux:API app + Location for SSID)" if termux_err else "wlan0 active",
+                    "ssid": (
+                        f"Connected ({iface_name}; install Termux:API + Location for SSID)"
+                        if termux_err and iface_name != "wlan0"
+                        else (
+                            "Connected (install Termux:API app + Location for SSID)"
+                            if termux_err
+                            else f"{iface_name} active"
+                        )
+                    ),
                     "ip": ip_match.group(1) if ip_match else "unknown",
                 }
                 wireless = Path("/proc/net/wireless")
                 if wireless.exists():
                     for line in wireless.read_text(encoding="utf-8", errors="ignore").splitlines()[2:]:
-                        if "wlan0" in line:
+                        if iface_name in line or "wlan0" in line:
                             cols = line.split()
                             if len(cols) >= 4:
                                 info["rssi"] = cols[3].rstrip(".")
@@ -275,27 +288,30 @@ class DeviceTools:
         """Measure latency, jitter, download Mbps, and upload Mbps via Cloudflare edge."""
         latencies: list[float] = []
         colo = "unknown"
-        async with httpx.AsyncClient(timeout=25.0) as client:
-            for _ in range(3):
-                t0 = time.perf_counter()
-                r = await client.get("https://speed.cloudflare.com/__down?bytes=0")
-                latencies.append((time.perf_counter() - t0) * 1000.0)
-                if "cf-ray" in r.headers:
-                    colo = r.headers["cf-ray"].split("-")[-1]
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=8.0)) as client:
+                for _ in range(3):
+                    t0 = time.perf_counter()
+                    r = await client.get("https://speed.cloudflare.com/__down?bytes=0")
+                    latencies.append((time.perf_counter() - t0) * 1000.0)
+                    if "cf-ray" in r.headers:
+                        colo = r.headers["cf-ray"].split("-")[-1]
 
-            t_dl_start = time.perf_counter()
-            received = 0
-            async with client.stream("GET", f"https://speed.cloudflare.com/__down?bytes={download_bytes}") as resp:
-                async for chunk in resp.aiter_bytes(65536):
-                    received += len(chunk)
-            dl_elapsed = max(0.05, time.perf_counter() - t_dl_start)
-            dl_mbps = (received * 8.0) / (dl_elapsed * 1_000_000.0)
+                t_dl_start = time.perf_counter()
+                received = 0
+                async with client.stream("GET", f"https://speed.cloudflare.com/__down?bytes={download_bytes}") as resp:
+                    async for chunk in resp.aiter_bytes(65536):
+                        received += len(chunk)
+                dl_elapsed = max(0.05, time.perf_counter() - t_dl_start)
+                dl_mbps = (received * 8.0) / (dl_elapsed * 1_000_000.0)
 
-            payload = b"0" * upload_bytes
-            t_ul_start = time.perf_counter()
-            await client.post("https://speed.cloudflare.com/__up", content=payload)
-            ul_elapsed = max(0.05, time.perf_counter() - t_ul_start)
-            ul_mbps = (upload_bytes * 8.0) / (ul_elapsed * 1_000_000.0)
+                payload = b"0" * upload_bytes
+                t_ul_start = time.perf_counter()
+                await client.post("https://speed.cloudflare.com/__up", content=payload)
+                ul_elapsed = max(0.05, time.perf_counter() - t_ul_start)
+                ul_mbps = (upload_bytes * 8.0) / (ul_elapsed * 1_000_000.0)
+        except (httpx.HTTPError, OSError, ValueError) as exc:
+            return {"ok": False, "error": f"Speedtest failed: {exc}"}
 
         avg_ping = sum(latencies) / len(latencies)
         jitter = max(latencies) - min(latencies)
@@ -314,17 +330,19 @@ class DeviceTools:
         target = host.strip()
         if target.startswith("http"):
             target = urlparse(target).hostname or "1.1.1.1"
+        if not target:
+            return {"ok": False, "host": host, "error": "Invalid host."}
         times: list[float] = []
         for port in (443, 80):
             try:
                 for _ in range(3):
                     t0 = time.perf_counter()
-                    reader, writer = await asyncio.wait_for(asyncio.open_connection(target, port), timeout=4.0)
+                    _, writer = await asyncio.wait_for(asyncio.open_connection(target, port), timeout=4.0)
                     times.append((time.perf_counter() - t0) * 1000.0)
                     writer.close()
                     await writer.wait_closed()
                 break
-            except OSError:
+            except (OSError, ValueError):
                 continue
         if not times:
             return {"ok": False, "host": target, "error": "Host unreachable on ports 443/80."}
@@ -403,7 +421,7 @@ class DeviceTools:
                     async with client.stream("GET", url) as g_resp:
                         return self._extract_probe(g_resp)
                 return self._extract_probe(resp)
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, OSError, ValueError) as exc:
             return {"ok": False, "error": str(exc)}
 
     @staticmethod
@@ -707,14 +725,26 @@ class DeviceTools:
     async def set_clipboard(self, text: str) -> dict[str, Any]:
         """Write text to remote device clipboard via Termux:API."""
         if shutil.which("termux-clipboard-set"):
-            proc = await asyncio.create_subprocess_exec(
-                "termux-clipboard-set",
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            _, err_b = await asyncio.wait_for(proc.communicate(input=text.encode("utf-8")), timeout=5.0)
-            return {"ok": proc.returncode == 0, "error": err_b.decode("utf-8", errors="replace")}
+            proc = None
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    "termux-clipboard-set",
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                _, err_b = await asyncio.wait_for(proc.communicate(input=text.encode("utf-8")), timeout=5.0)
+                return {"ok": proc.returncode == 0, "error": err_b.decode("utf-8", errors="replace")}
+            except asyncio.TimeoutError:
+                if proc is not None:
+                    try:
+                        proc.kill()
+                        await proc.wait()
+                    except ProcessLookupError:
+                        pass
+                return {"ok": False, "error": "Timed out running termux-clipboard-set"}
+            except OSError as exc:
+                return {"ok": False, "error": str(exc)}
         return {"ok": False, "error": "termux-clipboard-set not available."}
 
     async def set_wakelock(self, enabled: bool) -> dict[str, Any]:

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import time
 from pathlib import Path
 
 import pytest
@@ -160,4 +158,51 @@ async def test_capture_screenshot_screencap_and_guidance(tmp_path: Path, monkeyp
     assert fail_res["ok"] is False
     assert "android-tools" in fail_res["error"]
 
+
+async def test_wifi_info_falls_back_to_non_wlan0_global_interface(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = _make_settings(tmp_path)
+    tools = DeviceTools(settings)
+
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}" if name in {"termux-wifi-connectioninfo", "ip"} else None)
+
+    async def fake_run_proc(*args: str, timeout: float = 10.0):
+        if args[0] == "termux-wifi-connectioninfo":
+            return 124, "", "Timed out"
+        if args == ("ip", "-4", "-o", "addr", "show", "wlan0"):
+            return 0, "", ""
+        if args == ("ip", "-4", "-o", "addr", "show", "up", "scope", "global"):
+            return 0, "22: rmnet_data0    inet 100.64.12.5/32 scope global rmnet_data0", ""
+        return 1, "", "err"
+
+    monkeypatch.setattr(tools, "_run_proc", fake_run_proc)
+    res = await tools.get_wifi_info()
+    assert res["ok"] is True
+    assert res["backend"] == "ip+proc"
+    assert res["ip"] == "100.64.12.5"
+    assert "rmnet_data0" in res["ssid"]
+
+
+async def test_speedtest_returns_error_dict_on_http_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    settings = _make_settings(tmp_path)
+    tools = DeviceTools(settings)
+
+    class _FailClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, *args, **kwargs):
+            raise httpx.ConnectError("network unreachable")
+
+    monkeypatch.setattr("httpx.AsyncClient", _FailClient)
+    res = await tools.run_speedtest()
+    assert res["ok"] is False
+    assert "Speedtest failed" in res["error"]
 
