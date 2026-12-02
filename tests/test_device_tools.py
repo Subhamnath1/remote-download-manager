@@ -206,3 +206,26 @@ async def test_speedtest_returns_error_dict_on_http_failure(tmp_path: Path, monk
     assert res["ok"] is False
     assert "Speedtest failed" in res["error"]
 
+
+async def test_run_shell_persists_cwd_redacts_secrets_and_times_out(tmp_path: Path) -> None:
+    settings = _make_settings(tmp_path)
+    tools = DeviceTools(settings)
+    sub = tmp_path / "subdir"
+    sub.mkdir()
+
+    res1 = await tools.run_shell(f"cd '{sub}' && pwd && echo '{settings.telegram_bot_token}'", timeout=5.0)
+    assert res1["ok"] is True
+    assert res1["returncode"] == 0
+    assert Path(res1["cwd"]).resolve() == sub.resolve()
+    assert "[REDACTED]" in res1["stdout"]
+    assert settings.telegram_bot_token not in res1["stdout"]
+
+    res2 = await tools.run_shell("pwd", timeout=5.0)
+    assert res2["ok"] is True
+    assert Path(res2["stdout"].strip()).resolve() == sub.resolve()
+
+    res3 = await tools.run_shell("sleep 10", timeout=1.0)
+    assert res3["ok"] is False
+    assert res3["timed_out"] is True
+    assert res3["returncode"] == 124
+

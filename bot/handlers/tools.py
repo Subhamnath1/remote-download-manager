@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import io
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -18,8 +19,12 @@ if TYPE_CHECKING:
 
 
 def _tools(context: ContextTypes.DEFAULT_TYPE) -> DeviceTools:
-    ctx: BotContext = context.application.bot_data["ctx"]
-    return DeviceTools(ctx.settings)
+    tools = context.application.bot_data.get("_tools")
+    if tools is None:
+        ctx: BotContext = context.application.bot_data["ctx"]
+        tools = DeviceTools(ctx.settings)
+        context.application.bot_data["_tools"] = tools
+    return tools
 
 
 async def cmd_wifi(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -158,6 +163,46 @@ async def cmd_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         img_path.unlink(missing_ok=True)
 
 
+async def cmd_shell(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.effective_message:
+        return
+    raw_text = (update.effective_message.text or "").strip()
+    parts = raw_text.split(None, 1)
+    cmd = parts[1].strip() if len(parts) > 1 else ""
+    if not cmd:
+        await update.effective_message.reply_text(
+            "Usage: <code>/sh &lt;command&gt;</code>\nExample: <code>/sh df -h</code>",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    status = await update.effective_message.reply_text(
+        f"💻 Running: <code>{html.escape(cmd[:120])}</code>...",
+        parse_mode=ParseMode.HTML,
+    )
+    d = await _tools(context).run_shell(cmd, timeout=45.0)
+    rc = d.get("returncode", -1)
+    icon = "✅" if d.get("ok") else "❌"
+    cwd = html.escape(str(d.get("cwd", "")))
+    dur = d.get("duration_ms", 0)
+    out = str(d.get("stdout") or "").strip()
+    err = str(d.get("stderr") or "").strip()
+    combined = "\n".join(part for part in (out, f"[stderr]\n{err}" if err else "") if part) or "(no output)"
+
+    header = f"{icon} <b>Exit {rc}</b> ({dur} ms) · <code>{cwd}</code>"
+    if len(combined) > 3400:
+        await status.edit_text(f"{header}\n📄 Output attached below.", parse_mode=ParseMode.HTML)
+        buf = io.BytesIO(combined.encode("utf-8"))
+        buf.name = "shell_output.txt"
+        await update.effective_message.reply_document(document=buf, caption=f"$ {cmd[:180]}")
+        return
+
+    await status.edit_text(
+        f"{header}\n<pre>{html.escape(combined)}</pre>",
+        parse_mode=ParseMode.HTML,
+    )
+
+
 def register_tool_handlers(app: Application) -> None:
     """Register device, Wi-Fi, network, and storage commands on the local bot."""
     app.add_handler(CommandHandler("wifi", cmd_wifi))
@@ -171,3 +216,4 @@ def register_tool_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("battery", cmd_battery))
     app.add_handler(CommandHandler("screenshot", cmd_screenshot))
     app.add_handler(CommandHandler("logs", cmd_logs))
+    app.add_handler(CommandHandler(["sh", "cmd", "termux"], cmd_shell))

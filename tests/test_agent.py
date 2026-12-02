@@ -353,3 +353,31 @@ async def test_agent_run_forever_reconnects_after_drop(tmp_path: Path, monkeypat
         await asyncio.wait_for(runner, timeout=5.0)
         assert len(connections) >= 2
 
+
+async def test_agent_shell_exec_tool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "CLOUDFLARE_HUB_WS_URL=wss://hub.example.workers.dev/ws/device\n"
+        "DEVICE_AUTH_TOKEN=devsecret\n"
+        "DEVICE_ID=phone-1\n"
+        "ARIA2_RPC_SECRET=aria2sec\n",
+        encoding="utf-8",
+    )
+    for var in ("CLOUDFLARE_HUB_WS_URL", "DEVICE_AUTH_TOKEN", "DEVICE_ID", "ARIA2_RPC_SECRET"):
+        monkeypatch.delenv(var, raising=False)
+
+    cfg = load_settings(env_file=env_file, base_dir=tmp_path)
+    agent = DeviceAgent(settings=cfg, service=_StubService())  # type: ignore[arg-type]
+
+    resp = await agent.handle_rpc_command(
+        {
+            "type": "rpc",
+            "request_id": "sh1",
+            "action": "exec_tool",
+            "payload": {"tool": "shell_exec", "args": {"command": "echo hello_termux"}},
+        }
+    )
+    assert resp["ok"] is True
+    assert resp["data"]["ok"] is True
+    assert "hello_termux" in resp["data"]["stdout"]
+

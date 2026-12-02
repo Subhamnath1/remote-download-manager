@@ -346,6 +346,7 @@ class DeviceAgent:
                 0,
                 result={"ok": self._scheduler.delete_job(str(a.get("job_id", ""))), "job_id": str(a.get("job_id", ""))},
             ),
+            "shell_exec": self._tool_shell_exec,
             "self_update": self._tool_self_update,
         }
 
@@ -425,6 +426,13 @@ class DeviceAgent:
         run_at = parse_schedule_time(str(args.get("when", "")))
         job = self._scheduler.add_job(str(args["url"]), run_at)
         return {"ok": True, "job": {"job_id": job.job_id, "url": job.url, "run_at": job.run_at}}
+
+    async def _tool_shell_exec(self, args: dict[str, Any]) -> dict[str, Any]:
+        return await self._tools.run_shell(
+            command=str(args.get("command", "")),
+            cwd=str(args["cwd"]) if args.get("cwd") else None,
+            timeout=float(args.get("timeout", 30.0)),
+        )
 
     async def _tool_self_update(self, args: dict[str, Any]) -> dict[str, Any]:
         if not (PROJECT_ROOT / ".git").exists():

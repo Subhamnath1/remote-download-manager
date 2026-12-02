@@ -75,6 +75,7 @@ async def _post_init(application: Application) -> None:
                 BotCommand("sysinfo", "CPU load, RAM & uptime"),
                 BotCommand("battery", "Battery %, temp & charging state"),
                 BotCommand("screenshot", "Capture live screen of device"),
+                BotCommand("sh", "Run command in Termux shell"),
                 BotCommand("logs", "Tail bot/aria2 logs"),
                 BotCommand("pauseall", "Pause all downloads"),
                 BotCommand("resumeall", "Resume all paused downloads"),

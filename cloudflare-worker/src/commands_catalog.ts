@@ -45,6 +45,7 @@ export const BOT_COMMANDS: TelegramBotCommand[] = [
   { command: "screenshot", description: "📸 Capture live screen of remote device" },
   { command: "procs", description: "⚙ Running aria2c/agent/sshd PIDs" },
   { command: "logs", description: "🧾 Tail bot/aria2/supervisor logs" },
+  { command: "sh", description: "💻 Run Termux shell command (<cmd>)" },
   { command: "ssh", description: "🔑 Control Termux sshd (start/stop/status)" },
   { command: "schedule", description: "⏰ Schedule download (<time> <url>)" },
   { command: "schedules", description: "🗓 View or cancel scheduled jobs" },
@@ -154,6 +155,7 @@ export function renderControlCenter(
           ],
           [
             { text: "📸 Screenshot", callback_data: `x|${target}|screenshot` },
+            { text: "💻 Termux Shell", callback_data: `x|${target}|shell_prompt` },
             { text: "⚙ Processes", callback_data: `x|${target}|procs` },
           ],
           [

@@ -9,6 +9,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import socket
 import time
 from dataclasses import asdict, dataclass
@@ -41,6 +42,8 @@ class DeviceTools:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
         self._root = settings.download_dir.resolve()
+        home = Path.home()
+        self._shell_cwd = home if home.is_dir() else self._root
 
     def _safe_path(self, rel_path: str) -> Path:
         """Resolve a relative path strictly inside `download_dir`."""
@@ -781,6 +784,18 @@ class DeviceTools:
             return {"ok": True, "processes": lines[:20]}
         return {"ok": False, "error": "pgrep unavailable on this OS."}
 
+    def _redact_secrets(self, text: str) -> str:
+        """Mask configured tokens/secrets from command or log output."""
+        redacted = text
+        for secret in (
+            self._settings.telegram_bot_token,
+            self._settings.aria2_rpc_secret,
+            self._settings.device_auth_token or "",
+        ):
+            if secret and len(secret) > 4:
+                redacted = redacted.replace(secret, "[REDACTED]")
+        return redacted
+
     def tail_log(self, kind: str = "bot", lines: int = 30) -> dict[str, Any]:
         """Read the last N lines of a log file with secrets automatically redacted."""
         mapping = {
@@ -792,15 +807,167 @@ class DeviceTools:
         if not path or not path.exists():
             return {"ok": False, "error": f"Log file not found for '{kind}'."}
         raw_lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()[-max(5, min(100, lines)) :]
-        joined = "\n".join(raw_lines)
-        for secret in (
-            self._settings.telegram_bot_token,
-            self._settings.aria2_rpc_secret,
-            self._settings.device_auth_token or "",
-        ):
-            if secret and len(secret) > 4:
-                joined = joined.replace(secret, "[REDACTED]")
+        joined = self._redact_secrets("\n".join(raw_lines))
         return {"ok": True, "kind": kind, "content": joined[-3500:]}
+
+    async def run_shell(
+        self,
+        command: str,
+        cwd: str | None = None,
+        timeout: float = 30.0,
+    ) -> dict[str, Any]:
+        """Execute a shell command on the host/Termux device with bounded output & timeout."""
+        cmd_clean = command.strip()
+        if not cmd_clean:
+            return {"ok": False, "error": "Command cannot be empty."}
+
+        bounded_timeout = max(1.0, min(120.0, float(timeout or 30.0)))
+
+        if cwd:
+            candidate = Path(os.path.expanduser(cwd)).resolve()
+            if not candidate.exists() or not candidate.is_dir():
+                return {"ok": False, "error": f"Working directory not found: {cwd}"}
+            work_dir = candidate
+        else:
+            work_dir = self._shell_cwd if self._shell_cwd.is_dir() else self._root
+
+        system = platform.system().lower()
+        is_windows = system == "windows"
+        if is_windows:
+            if shutil.which("powershell"):
+                argv = ["powershell", "-NoProfile", "-Command", cmd_clean]
+            else:
+                argv = ["cmd", "/c", cmd_clean]
+        else:
+            env_shell = os.environ.get("SHELL", "").strip()
+            if env_shell and Path(env_shell).is_file() and os.access(env_shell, os.X_OK):
+                shell_exe = env_shell
+            else:
+                shell_exe = shutil.which("bash") or shutil.which("sh") or "/bin/sh"
+            wrapped = (
+                "{\n"
+                f"{cmd_clean}\n"
+                "}\n"
+                "__rdm_rc=$?\n"
+                "printf '\\n__RDM_CWD__:%s\\n' \"$PWD\"\n"
+                "exit $__rdm_rc\n"
+            )
+            argv = [shell_exe, "-c", wrapped]
+
+        env = os.environ.copy()
+        env.setdefault("PAGER", "cat")
+        env.setdefault("GIT_TERMINAL_PROMPT", "0")
+        env.setdefault("DEBIAN_FRONTEND", "noninteractive")
+
+        started = time.monotonic()
+        max_capture_bytes = 128 * 1024
+        stdout_buf = bytearray()
+        stderr_buf = bytearray()
+        stdout_truncated = False
+        stderr_truncated = False
+
+        async def _drain(stream: asyncio.StreamReader | None, buf: bytearray, flag_setter: str) -> None:
+            nonlocal stdout_truncated, stderr_truncated
+            if stream is None:
+                return
+            while True:
+                chunk = await stream.read(4096)
+                if not chunk:
+                    break
+                if len(buf) < max_capture_bytes:
+                    take = min(len(chunk), max_capture_bytes - len(buf))
+                    buf.extend(chunk[:take])
+                    if take < len(chunk):
+                        if flag_setter == "out":
+                            stdout_truncated = True
+                        else:
+                            stderr_truncated = True
+                else:
+                    if flag_setter == "out":
+                        stdout_truncated = True
+                    else:
+                        stderr_truncated = True
+
+        proc: asyncio.subprocess.Process | None = None
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
+                cwd=str(work_dir),
+                env=env,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                start_new_session=not is_windows,
+            )
+        except OSError as exc:
+            return {"ok": False, "command": cmd_clean, "cwd": str(work_dir), "error": str(exc)}
+
+        out_task = asyncio.create_task(_drain(proc.stdout, stdout_buf, "out"))
+        err_task = asyncio.create_task(_drain(proc.stderr, stderr_buf, "err"))
+
+        timed_out = False
+        try:
+            await asyncio.wait_for(asyncio.gather(proc.wait(), out_task, err_task), timeout=bounded_timeout)
+        except asyncio.TimeoutError:
+            timed_out = True
+            if not is_windows:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError, OSError):
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+            else:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            for task in (out_task, err_task):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(proc.wait(), out_task, err_task, return_exceptions=True)
+
+        duration_ms = int((time.monotonic() - started) * 1000)
+        rc = 124 if timed_out else int(proc.returncode or 0)
+
+        raw_out = stdout_buf.decode("utf-8", errors="replace")
+        raw_err = stderr_buf.decode("utf-8", errors="replace")
+
+        if not is_windows:
+            match = re.search(r"(?:^|\r?\n)__RDM_CWD__:([^\r\n]+)\r?\n?$", raw_out)
+            if match:
+                new_cwd_str = match.group(1).strip()
+                raw_out = raw_out[: match.start()]
+                new_cwd = Path(new_cwd_str)
+                if new_cwd.is_dir():
+                    self._shell_cwd = new_cwd
+                    work_dir = new_cwd
+
+        max_chars = 10000
+        clean_out = self._redact_secrets(raw_out.rstrip("\r\n"))
+        clean_err = self._redact_secrets(raw_err.rstrip("\r\n"))
+
+        if stdout_truncated or len(clean_out) > max_chars:
+            clean_out = "... (output truncated) ...\n" + clean_out[-max_chars:]
+        if stderr_truncated or len(clean_err) > max_chars:
+            clean_err = "... (stderr truncated) ...\n" + clean_err[-max_chars:]
+
+        result: dict[str, Any] = {
+            "ok": (not timed_out) and rc == 0,
+            "returncode": rc,
+            "command": cmd_clean,
+            "cwd": str(work_dir),
+            "stdout": clean_out,
+            "stderr": clean_err,
+            "duration_ms": duration_ms,
+            "timed_out": timed_out,
+        }
+        if timed_out:
+            result["error"] = f"Command timed out after {int(bounded_timeout)}s"
+        elif rc != 0:
+            result["error"] = f"Exited with code {rc}"
+        return result
 
     async def control_ssh(self, action: str) -> dict[str, Any]:
         """Start, stop, or inspect Termux `sshd`."""

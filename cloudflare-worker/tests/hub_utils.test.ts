@@ -179,10 +179,13 @@ test("Live View URL button, /update command, and Live View HTML render cleanly",
   );
 
   const html = renderLiveViewHtml({ token: "tok123", initialDevice: "phone-1", initialGid: "live123" });
-  assert.match(html, /Live Download View/);
+  assert.match(html, /RDM Control Center/);
   assert.match(html, /\/ws\/live/);
   assert.match(html, /\/api\/live\/action/);
   assert.match(html, /self_update/);
+  assert.match(html, /shell_exec/);
+  assert.match(html, /Remote Termux Shell/);
+  assert.ok(BOT_COMMANDS.some((c) => c.command === "sh"));
 });
 
 function makeFakeSocket(opts: {
