@@ -1952,15 +1952,12 @@ function applyPtyOutputWithEchoDedup(tab, bytes) {
   const text = new TextDecoder().decode(bytes);
   let i = 0;
   while (i < text.length) {
-    if (tab.bsQueue > 0 && text.startsWith("\\x08 \\x08", i)) {
-      tab.bsQueue--;
-      i += 3;
-      continue;
-    }
-    if (tab.bsQueue > 0 && text[i] === "\\x08") {
-      tab.bsQueue--;
-      i += 1;
-      continue;
+    if (tab.bsQueue > 0) {
+      if (text.startsWith("\\x08 \\x08", i)) { tab.bsQueue--; i += 3; continue; }
+      if (text.startsWith("\\x08\\x1b[K", i)) { tab.bsQueue--; i += 4; continue; }
+      if (text.startsWith("\\x08\\x1b[P", i)) { tab.bsQueue--; i += 4; continue; }
+      if (text.startsWith("\\x08\\x1b[1P", i)) { tab.bsQueue--; i += 5; continue; }
+      if (text[i] === "\\x08") { tab.bsQueue--; i += 1; continue; }
     }
     if (tab.echoQueue && tab.echoQueue.length > 0 && text[i] === tab.echoQueue[0]) {
       tab.echoQueue.shift();
@@ -2031,6 +2028,7 @@ function initTabTerminal(tab) {
 
   tab.echoQueue = [];
   tab.bsQueue = 0;
+  tab.typedCount = 0;
   term.onData((data) => {
     if (!tab.ptyConnected) {
       if (data === "\\r") openPtyForTab(tab);
@@ -2040,20 +2038,24 @@ function initTabTerminal(tab) {
     if (instantEcho && isNormalBuf) {
       if (data.length === 1 && data >= " " && data <= "~") {
         tab.echoQueue.push(data);
+        tab.typedCount = (tab.typedCount || 0) + 1;
         term.write(data);
       } else if (data === "\\x7f" || data === "\\x08") {
-        if (tab.echoQueue.length > 0) {
-          tab.echoQueue.pop();
+        if (tab.echoQueue.length > 0 || (tab.typedCount || 0) > 0) {
+          if (tab.echoQueue.length > 0) tab.echoQueue.pop();
+          if ((tab.typedCount || 0) > 0) tab.typedCount--;
           tab.bsQueue++;
           term.write("\\b \\b");
         }
       } else {
         tab.echoQueue = [];
         tab.bsQueue = 0;
+        if (data === "\\r" || data === "\\x03" || data === "\\x15") tab.typedCount = 0;
       }
     } else {
       tab.echoQueue = [];
       tab.bsQueue = 0;
+      tab.typedCount = 0;
     }
     sendPtyData(tab, data);
   });
