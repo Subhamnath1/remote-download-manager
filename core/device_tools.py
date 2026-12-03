@@ -1398,17 +1398,24 @@ class DeviceTools:
         def _on_readable() -> None:
             if sess.closed:
                 return
-            try:
-                chunk = os.read(sess.master_fd, 4096)
-            except BlockingIOError:
-                return
-            except OSError:
+            buf = bytearray()
+            eof = False
+            while len(buf) < 16384:
+                try:
+                    chunk = os.read(sess.master_fd, 4096)
+                except BlockingIOError:
+                    break
+                except OSError:
+                    eof = True
+                    break
+                if not chunk:
+                    eof = True
+                    break
+                buf.extend(chunk)
+            if buf:
+                on_output(sid, base64.b64encode(bytes(buf)).decode("ascii"))
+            if eof:
                 _finish_pty(int(proc.returncode or 0))
-                return
-            if not chunk:
-                _finish_pty(int(proc.returncode or 0))
-                return
-            on_output(sid, base64.b64encode(chunk).decode("ascii"))
 
         loop.add_reader(master_fd, _on_readable)
 

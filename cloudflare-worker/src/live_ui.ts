@@ -729,6 +729,11 @@ export function renderLiveViewHtml(opts: {
               </div>
             </div>
           </div>
+          <div class="wt-prompt-bar" id="wtFastBar" style="background:#111114;border-top:1px solid #27272a;">
+            <span class="wt-prompt-lbl" id="wtFastPromptLbl">C:\Termux&gt;</span>
+            <input class="wt-input" id="wtFastInput" placeholder="0ms instant command input (Enter to send to terminal)..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+            <button class="btn sm primary" id="wtFastSendBtn"><span data-ico="play"></span> Send</button>
+          </div>
           <div class="wt-keybar" id="wtKeybar">
             <button class="btn sm" data-pty-key="ctrl-c" title="Interrupt / Stop server (Ctrl+C)">Ctrl+C</button>
             <button class="btn sm" data-pty-key="ctrl-o" title="Nano Write Out (Ctrl+O)">Ctrl+O</button>
@@ -1280,6 +1285,7 @@ function switchView(view) {
   if (view === "device") { loadDeviceHealth(); }
   if (view === "automation") { loadSchedules(); loadHubAudit(); }
   if (view === "terminal") { setTimeout(() => { ensureActivePtySession(); fitActiveTerminal(); focusTermInput(); }, 40); }
+  else { render(false); }
 }
 ["sideNav", "tabletNav", "bottomNav"].forEach(id => {
   const el = document.getElementById(id);
@@ -1449,6 +1455,8 @@ function render(pushSpark = false) {
   }
   const bAf = document.getElementById("badgeActiveOnly"); if (bAf) bAf.textContent = String(activeOnlyTasks.length);
   const bAfBtn = document.getElementById("activeFocusBtnCount"); if (bAfBtn) bAfBtn.textContent = String(activeOnlyTasks.length);
+
+  if (activeView === "terminal") return;
 
   drawSpark();
   renderTasks();
@@ -2007,6 +2015,14 @@ function initTabTerminal(tab) {
     term.loadAddon(fitAddon);
   }
   term.open(pane);
+  const helperTa = pane.querySelector(".xterm-helper-textarea");
+  if (helperTa) {
+    helperTa.setAttribute("autocomplete", "off");
+    helperTa.setAttribute("autocorrect", "off");
+    helperTa.setAttribute("autocapitalize", "off");
+    helperTa.setAttribute("spellcheck", "false");
+    helperTa.setAttribute("data-gramm", "false");
+  }
   if (fitAddon) { try { fitAddon.fit(); } catch {} }
 
   term.writeln("Microsoft Windows / Termux PTY [Version 10.0.22631]");
@@ -2229,6 +2245,41 @@ if (typeof ResizeObserver !== "undefined") {
   const hostEl = document.getElementById("wtXtermHost");
   if (hostEl) new ResizeObserver(() => { if (activeView === "terminal") fitActiveTerminal(); }).observe(hostEl);
 }
+
+function sendFastInput() {
+  const inp = document.getElementById("wtFastInput");
+  if (!inp) return;
+  const cmd = inp.value;
+  inp.value = "";
+  const tab = getActiveTerm();
+  if (!tab) return;
+  if (cmd.trim()) {
+    tab.history = tab.history || [];
+    tab.history.unshift(cmd);
+    if (tab.history.length > 60) tab.history.pop();
+    tab.histIdx = -1;
+  }
+  if (tab.term && tab.ptyConnected) {
+    tab.echoQueue = [];
+    tab.bsQueue = 0;
+    sendPtyData(tab, cmd + "\\r");
+  } else {
+    runShellCommand(cmd);
+  }
+}
+document.getElementById("wtFastSendBtn")?.addEventListener("click", sendFastInput);
+document.getElementById("wtFastInput")?.addEventListener("keydown", (e) => {
+  const tab = getActiveTerm();
+  if (e.key === "Enter") { e.preventDefault(); sendFastInput(); }
+  else if (e.key === "ArrowUp" && tab && tab.history) {
+    e.preventDefault();
+    if (tab.histIdx + 1 < tab.history.length) { tab.histIdx++; e.target.value = tab.history[tab.histIdx]; }
+  } else if (e.key === "ArrowDown" && tab && tab.history) {
+    e.preventDefault();
+    if (tab.histIdx > 0) { tab.histIdx--; e.target.value = tab.history[tab.histIdx]; }
+    else { tab.histIdx = -1; e.target.value = ""; }
+  }
+});
 
 document.getElementById("termInput")?.addEventListener("keydown", (e) => {
   const tab = getActiveTerm();
