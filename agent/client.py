@@ -813,8 +813,16 @@ class DeviceAgent:
                     open_timeout=15,
                     close_timeout=5,
                     happy_eyeballs_delay=0.25,
+                    compression=None,
                 ) as ws:
                     self._active_ws = ws
+                    try:
+                        import socket as _sock
+                        raw_sock = ws.transport.get_extra_info("socket") if getattr(ws, "transport", None) else None
+                        if raw_sock is not None:
+                            raw_sock.setsockopt(_sock.IPPROTO_TCP, _sock.TCP_NODELAY, 1)
+                    except Exception:
+                        pass
                     backoff = 2
                     self._last_hub_rx = time.monotonic()
                     self._awaiting_ack_since = None

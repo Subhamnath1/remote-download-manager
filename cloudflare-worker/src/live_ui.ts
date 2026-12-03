@@ -387,11 +387,26 @@ export function renderLiveViewHtml(opts: {
     border-bottom: 1px solid #27272a; overflow-x: auto; flex-wrap: wrap;
   }
   .wt-xterm-host {
-    position: relative; width: 100%; height: 470px; background: #0c0c0c; padding: 6px 8px; overflow: hidden;
+    position: relative; width: 100%; height: 470px; background: #0c0c0c; padding: 6px 8px; overflow-y: hidden; overflow-x: hidden;
   }
+  .wt-xterm-host.wide-scroll { overflow-x: auto; }
   .wt-window.maximized .wt-xterm-host { flex: 1; height: auto; min-height: 320px; }
   .wt-xterm-pane { width: 100%; height: 100%; display: none; }
+  .wt-xterm-host.wide-scroll .wt-xterm-pane { min-width: 960px; }
   .wt-xterm-pane.active { display: block; }
+  .wt-xterm-host .xterm-viewport {
+    overflow-y: scroll !important;
+    scrollbar-width: auto;
+    scrollbar-color: #52525b #141416;
+  }
+  .wt-xterm-host .xterm-viewport::-webkit-scrollbar,
+  .wt-xterm-host::-webkit-scrollbar { width: 10px; height: 10px; }
+  .wt-xterm-host .xterm-viewport::-webkit-scrollbar-track,
+  .wt-xterm-host::-webkit-scrollbar-track { background: #141416; }
+  .wt-xterm-host .xterm-viewport::-webkit-scrollbar-thumb,
+  .wt-xterm-host::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 5px; border: 2px solid #141416; }
+  .wt-xterm-host .xterm-viewport::-webkit-scrollbar-thumb:hover,
+  .wt-xterm-host::-webkit-scrollbar-thumb:hover { background: #71717a; }
   .wt-keybar {
     display: flex; align-items: center; gap: 5px; padding: 6px 10px;
     background: #141416; border-top: 1px solid #27272a; overflow-x: auto; flex-wrap: wrap;
@@ -694,6 +709,8 @@ export function renderLiveViewHtml(opts: {
           </div>
           <div class="wt-toolbar">
             <span class="badge active" id="ptyStatusBadge">PTY READY</span>
+            <button class="btn sm primary" id="termEchoBtn" title="0ms speculative local echo for fast typing">Echo: Instant</button>
+            <button class="btn sm" id="termWideBtn" title="Enable wide horizontal scrollbar for long commands &amp; nano">Wide Scroll: OFF</button>
             <button class="btn sm" id="termFontDownBtn">A-</button>
             <button class="btn sm" id="termFontUpBtn">A+</button>
             <button class="btn sm" id="termCopyBtn"><span data-ico="copy"></span> Copy</button>
@@ -724,6 +741,10 @@ export function renderLiveViewHtml(opts: {
             <button class="btn sm" data-pty-key="down">Down</button>
             <button class="btn sm" data-pty-key="left">Left</button>
             <button class="btn sm" data-pty-key="right">Right</button>
+            <button class="btn sm" data-pty-key="pgup">PgUp</button>
+            <button class="btn sm" data-pty-key="pgdn">PgDn</button>
+            <button class="btn sm" data-pty-scroll="top">Top</button>
+            <button class="btn sm" data-pty-scroll="bot">Bottom</button>
             <button class="btn sm" data-pty-cmd="nano ">nano</button>
             <button class="btn sm" data-pty-cmd="htop&#13;">htop</button>
             <button class="btn sm" data-pty-cmd="ls -la&#13;">dir / ls</button>
@@ -1911,6 +1932,42 @@ function sendPtyResize(tab, cols, rows) {
   }
 }
 
+let instantEcho = true;
+let wideScrollMode = false;
+
+function applyPtyOutputWithEchoDedup(tab, bytes) {
+  if (!tab || !tab.term) return;
+  if ((!tab.echoQueue || tab.echoQueue.length === 0) && (!tab.bsQueue || tab.bsQueue <= 0)) {
+    tab.term.write(bytes);
+    return;
+  }
+  const text = new TextDecoder().decode(bytes);
+  let i = 0;
+  while (i < text.length) {
+    if (tab.bsQueue > 0 && text.startsWith("\\x08 \\x08", i)) {
+      tab.bsQueue--;
+      i += 3;
+      continue;
+    }
+    if (tab.bsQueue > 0 && text[i] === "\\x08") {
+      tab.bsQueue--;
+      i += 1;
+      continue;
+    }
+    if (tab.echoQueue && tab.echoQueue.length > 0 && text[i] === tab.echoQueue[0]) {
+      tab.echoQueue.shift();
+      i += 1;
+      continue;
+    }
+    break;
+  }
+  if (i < text.length) {
+    tab.echoQueue = [];
+    tab.bsQueue = 0;
+    tab.term.write(text.slice(i));
+  }
+}
+
 function initTabTerminal(tab) {
   const host = document.getElementById("wtXtermHost");
   const fb = document.getElementById("wtFallbackWrap");
@@ -1956,10 +2013,31 @@ function initTabTerminal(tab) {
   term.writeln("(c) Remote Download Manager Interactive Terminal. nano, vim, htop & servers supported.");
   term.writeln("");
 
+  tab.echoQueue = [];
+  tab.bsQueue = 0;
   term.onData((data) => {
     if (!tab.ptyConnected) {
       if (data === "\\r") openPtyForTab(tab);
       return;
+    }
+    const isNormalBuf = !term.buffer || !term.buffer.active || term.buffer.active.type === "normal";
+    if (instantEcho && isNormalBuf) {
+      if (data.length === 1 && data >= " " && data <= "~") {
+        tab.echoQueue.push(data);
+        term.write(data);
+      } else if (data === "\\x7f" || data === "\\x08") {
+        if (tab.echoQueue.length > 0) {
+          tab.echoQueue.pop();
+          tab.bsQueue++;
+          term.write("\\b \\b");
+        }
+      } else {
+        tab.echoQueue = [];
+        tab.bsQueue = 0;
+      }
+    } else {
+      tab.echoQueue = [];
+      tab.bsQueue = 0;
     }
     sendPtyData(tab, data);
   });
@@ -2122,9 +2200,22 @@ document.getElementById("wtKeybar")?.addEventListener("click", (e) => {
     const map = {
       "ctrl-c": "\\x03", "ctrl-o": "\\x0f", "ctrl-x": "\\x18", "ctrl-z": "\\x1a", "ctrl-d": "\\x04",
       "tab": "\\t", "esc": "\\x1b", "up": "\\x1b[A", "down": "\\x1b[B", "left": "\\x1b[D", "right": "\\x1b[C",
+      "pgup": "\\x1b[5~", "pgdn": "\\x1b[6~",
     };
     const seq = map[kb.dataset.ptyKey];
-    if (seq && tab && tab.ptyConnected) { sendPtyData(tab, seq); focusTermInput(); }
+    if (seq && tab && tab.ptyConnected) {
+      tab.echoQueue = [];
+      tab.bsQueue = 0;
+      sendPtyData(tab, seq);
+      focusTermInput();
+    }
+    return;
+  }
+  const sb = e.target.closest("[data-pty-scroll]");
+  if (sb && tab && tab.term) {
+    if (sb.dataset.ptyScroll === "top") tab.term.scrollToTop();
+    else tab.term.scrollToBottom();
+    focusTermInput();
     return;
   }
   const cb = e.target.closest("[data-pty-cmd]");
@@ -2538,6 +2629,19 @@ document.getElementById("batchStopBtn")?.addEventListener("click", async () => {
 });
 
 document.getElementById("newTermTabBtn")?.addEventListener("click", createTermTab);
+document.getElementById("termEchoBtn")?.addEventListener("click", (e) => {
+  instantEcho = !instantEcho;
+  e.currentTarget.textContent = instantEcho ? "Echo: Instant" : "Echo: Raw";
+  e.currentTarget.classList.toggle("primary", instantEcho);
+  focusTermInput();
+});
+document.getElementById("termWideBtn")?.addEventListener("click", (e) => {
+  wideScrollMode = !wideScrollMode;
+  e.currentTarget.textContent = wideScrollMode ? "Wide Scroll: ON" : "Wide Scroll: OFF";
+  e.currentTarget.classList.toggle("primary", wideScrollMode);
+  document.getElementById("wtXtermHost")?.classList.toggle("wide-scroll", wideScrollMode);
+  setTimeout(fitActiveTerminal, 30);
+});
 document.getElementById("runShellBtn")?.addEventListener("click", () => runShellCommand());
 document.getElementById("termReconnectBtn")?.addEventListener("click", () => openPtyForTab(getActiveTerm()));
 document.getElementById("termCloseActiveBtn")?.addEventListener("click", () => {
@@ -2769,7 +2873,7 @@ function connectWs() {
         const msg = JSON.parse(ev.data);
         if (msg.type === "pty_output" && msg.session_id && msg.data_b64) {
           const tab = termTabs.find(t => t.ptySessionId === msg.session_id);
-          if (tab && tab.term) tab.term.write(b64DecodeBytes(msg.data_b64));
+          if (tab && tab.term) applyPtyOutputWithEchoDedup(tab, b64DecodeBytes(msg.data_b64));
           return;
         }
         if (msg.type === "pty_exit" && msg.session_id) {
