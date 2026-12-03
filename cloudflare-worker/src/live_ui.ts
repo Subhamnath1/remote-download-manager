@@ -709,7 +709,6 @@ export function renderLiveViewHtml(opts: {
           </div>
           <div class="wt-toolbar">
             <span class="badge active" id="ptyStatusBadge">PTY READY</span>
-            <button class="btn sm" id="termEchoBtn" title="Toggle speculative local echo in xterm canvas">Echo: Raw</button>
             <button class="btn sm" id="termWideBtn" title="Enable wide horizontal scrollbar for long commands &amp; nano">Wide Scroll: OFF</button>
             <button class="btn sm" id="termFontDownBtn">A-</button>
             <button class="btn sm" id="termFontUpBtn">A+</button>
@@ -731,7 +730,7 @@ export function renderLiveViewHtml(opts: {
           </div>
           <div class="wt-prompt-bar" id="wtFastBar" style="background:#111114;border-top:1px solid #27272a;">
             <span class="wt-prompt-lbl" id="wtFastPromptLbl">C:\Termux&gt;</span>
-            <input class="wt-input" id="wtFastInput" placeholder="0ms instant command input (Enter to send to terminal)..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+            <input class="wt-input" id="wtFastInput" placeholder="Type command here (0ms instant, Enter to run)..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
             <button class="btn sm primary" id="wtFastSendBtn"><span data-ico="play"></span> Send</button>
           </div>
           <div class="wt-keybar" id="wtKeybar">
@@ -1940,38 +1939,7 @@ function sendPtyResize(tab, cols, rows) {
   }
 }
 
-let instantEcho = false;
 let wideScrollMode = false;
-
-function applyPtyOutputWithEchoDedup(tab, bytes) {
-  if (!tab || !tab.term) return;
-  if ((!tab.echoQueue || tab.echoQueue.length === 0) && (!tab.bsQueue || tab.bsQueue <= 0)) {
-    tab.term.write(bytes);
-    return;
-  }
-  const text = new TextDecoder().decode(bytes);
-  let i = 0;
-  while (i < text.length) {
-    if (tab.bsQueue > 0) {
-      if (text.startsWith("\\x08 \\x08", i)) { tab.bsQueue--; i += 3; continue; }
-      if (text.startsWith("\\x08\\x1b[K", i)) { tab.bsQueue--; i += 4; continue; }
-      if (text.startsWith("\\x08\\x1b[P", i)) { tab.bsQueue--; i += 4; continue; }
-      if (text.startsWith("\\x08\\x1b[1P", i)) { tab.bsQueue--; i += 5; continue; }
-      if (text[i] === "\\x08") { tab.bsQueue--; i += 1; continue; }
-    }
-    if (tab.echoQueue && tab.echoQueue.length > 0 && text[i] === tab.echoQueue[0]) {
-      tab.echoQueue.shift();
-      i += 1;
-      continue;
-    }
-    break;
-  }
-  if (i < text.length) {
-    tab.echoQueue = [];
-    tab.bsQueue = 0;
-    tab.term.write(text.slice(i));
-  }
-}
 
 function initTabTerminal(tab) {
   const host = document.getElementById("wtXtermHost");
@@ -2026,36 +1994,10 @@ function initTabTerminal(tab) {
   term.writeln("(c) Remote Download Manager Interactive Terminal. nano, vim, htop & servers supported.");
   term.writeln("");
 
-  tab.echoQueue = [];
-  tab.bsQueue = 0;
-  tab.typedCount = 0;
   term.onData((data) => {
     if (!tab.ptyConnected) {
       if (data === "\\r") openPtyForTab(tab);
       return;
-    }
-    const isNormalBuf = !term.buffer || !term.buffer.active || term.buffer.active.type === "normal";
-    if (instantEcho && isNormalBuf) {
-      if (data.length === 1 && data >= " " && data <= "~") {
-        tab.echoQueue.push(data);
-        tab.typedCount = (tab.typedCount || 0) + 1;
-        term.write(data);
-      } else if (data === "\\x7f" || data === "\\x08") {
-        if (tab.echoQueue.length > 0 || (tab.typedCount || 0) > 0) {
-          if (tab.echoQueue.length > 0) tab.echoQueue.pop();
-          if ((tab.typedCount || 0) > 0) tab.typedCount--;
-          tab.bsQueue++;
-          term.write("\\b \\b");
-        }
-      } else {
-        tab.echoQueue = [];
-        tab.bsQueue = 0;
-        if (data === "\\r" || data === "\\x03" || data === "\\x15") tab.typedCount = 0;
-      }
-    } else {
-      tab.echoQueue = [];
-      tab.bsQueue = 0;
-      tab.typedCount = 0;
     }
     sendPtyData(tab, data);
   });
@@ -2934,7 +2876,7 @@ function connectWs() {
         const msg = JSON.parse(ev.data);
         if (msg.type === "pty_output" && msg.session_id && msg.data_b64) {
           const tab = termTabs.find(t => t.ptySessionId === msg.session_id);
-          if (tab && tab.term) applyPtyOutputWithEchoDedup(tab, b64DecodeBytes(msg.data_b64));
+          if (tab && tab.term) tab.term.write(b64DecodeBytes(msg.data_b64));
           return;
         }
         if (msg.type === "pty_exit" && msg.session_id) {
