@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import os
@@ -11,8 +12,10 @@ import re
 import shutil
 import signal
 import socket
+import struct
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -41,6 +44,19 @@ class _ShellJob:
     reader_tasks: list[asyncio.Task[None]] = field(default_factory=list)
 
 
+@dataclass
+class _PtySession:
+    """Tracks an interactive PTY shell session for full nano/vim/htop/server support."""
+
+    session_id: str
+    master_fd: int
+    proc: asyncio.subprocess.Process
+    cwd: str
+    started_at: float
+    closed: bool = False
+    wait_task: asyncio.Task[None] | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class FileEntry:
     """Shallow filesystem item inside the sandboxed download directory."""
@@ -64,6 +80,7 @@ class DeviceTools:
         home = Path.home()
         self._shell_cwd = home if home.is_dir() else self._root
         self._shell_jobs: dict[str, _ShellJob] = {}
+        self._pty_sessions: dict[str, _PtySession] = {}
 
     def _safe_path(self, rel_path: str) -> Path:
         """Resolve a relative path strictly inside `download_dir`."""
@@ -1028,6 +1045,8 @@ class DeviceTools:
         """Reset persistent shell working directory back to $HOME."""
         home = Path.home()
         self._shell_cwd = home if home.is_dir() else self._root
+        self._shell_jobs: dict[str, _ShellJob] = {}
+        self._pty_sessions: dict[str, _PtySession] = {}
         return {"ok": True, "cwd": str(self._shell_cwd)}
 
     async def start_shell_job(self, command: str, cwd: str | None = None) -> dict[str, Any]:
@@ -1268,3 +1287,201 @@ class DeviceTools:
                 "(`adb pair localhost:<port>` then `adb connect localhost:<port>`), or grant root `su`."
             ),
         }
+
+    # --- Interactive PTY Shell (nano / vim / htop / interactive servers) ---
+
+    async def start_pty_session(
+        self,
+        on_output: Callable[[str, str], None],
+        on_exit: Callable[[str, int], None],
+        session_id: str | None = None,
+        cwd: str | None = None,
+        cols: int = 100,
+        rows: int = 30,
+    ) -> dict[str, Any]:
+        """Spawn a real interactive POSIX PTY shell (Termux bash/sh) with full VT100/ANSI support."""
+        if platform.system().lower() == "windows":
+            return {"ok": False, "error": "POSIX PTY is only supported on Termux/Linux/macOS."}
+
+        import fcntl
+        import pty
+        import termios
+
+        sid = (session_id or uuid.uuid4().hex[:8]).strip()
+        if sid in self._pty_sessions and not self._pty_sessions[sid].closed:
+            await self.close_pty(sid)
+
+        work_dir = (
+            Path(os.path.expanduser(cwd)).resolve()
+            if cwd
+            else (self._shell_cwd if self._shell_cwd.is_dir() else self._root)
+        )
+        if not work_dir.is_dir():
+            work_dir = Path.home() if Path.home().is_dir() else self._root
+
+        env_shell = os.environ.get("SHELL", "").strip()
+        shell_exe = (
+            env_shell
+            if (env_shell and Path(env_shell).is_file() and os.access(env_shell, os.X_OK))
+            else (shutil.which("bash") or shutil.which("sh") or "/bin/sh")
+        )
+
+        env = os.environ.copy()
+        env["TERM"] = "xterm-256color"
+        env["COLORTERM"] = "truecolor"
+        env["PYTHONUNBUFFERED"] = "1"
+        env.setdefault("LANG", "C.UTF-8")
+        env.setdefault("HOME", str(Path.home()))
+
+        master_fd, slave_fd = pty.openpty()
+        safe_cols = max(20, min(300, int(cols or 100)))
+        safe_rows = max(8, min(120, int(rows or 30)))
+        try:
+            fcntl.ioctl(
+                slave_fd,
+                termios.TIOCSWINSZ,
+                struct.pack("HHHH", safe_rows, safe_cols, 0, 0),
+            )
+        except OSError:
+            pass
+
+        def _setup_ctty() -> None:
+            try:
+                fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+            except OSError:
+                pass
+
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                shell_exe,
+                "-i",
+                cwd=str(work_dir),
+                env=env,
+                stdin=slave_fd,
+                stdout=slave_fd,
+                stderr=slave_fd,
+                start_new_session=True,
+                preexec_fn=_setup_ctty,
+            )
+        except OSError as exc:
+            os.close(slave_fd)
+            os.close(master_fd)
+            return {"ok": False, "error": f"Failed to start PTY shell: {exc}"}
+
+        os.close(slave_fd)
+        os.set_blocking(master_fd, False)
+
+        sess = _PtySession(
+            session_id=sid,
+            master_fd=master_fd,
+            proc=proc,
+            cwd=str(work_dir),
+            started_at=time.time(),
+        )
+        self._pty_sessions[sid] = sess
+        loop = asyncio.get_running_loop()
+
+        def _finish_pty(rc: int) -> None:
+            if sess.closed:
+                return
+            sess.closed = True
+            try:
+                loop.remove_reader(sess.master_fd)
+            except Exception:
+                pass
+            try:
+                os.close(sess.master_fd)
+            except OSError:
+                pass
+            on_exit(sid, rc)
+
+        def _on_readable() -> None:
+            if sess.closed:
+                return
+            try:
+                chunk = os.read(sess.master_fd, 4096)
+            except BlockingIOError:
+                return
+            except OSError:
+                _finish_pty(int(proc.returncode or 0))
+                return
+            if not chunk:
+                _finish_pty(int(proc.returncode or 0))
+                return
+            on_output(sid, base64.b64encode(chunk).decode("ascii"))
+
+        loop.add_reader(master_fd, _on_readable)
+
+        async def _waiter() -> None:
+            rc = await proc.wait()
+            _finish_pty(int(rc or 0))
+
+        sess.wait_task = asyncio.create_task(_waiter())
+        return {
+            "ok": True,
+            "session_id": sid,
+            "pid": proc.pid,
+            "cwd": str(work_dir),
+            "cols": safe_cols,
+            "rows": safe_rows,
+            "shell": shell_exe,
+        }
+
+    def write_pty_input(self, session_id: str, data_b64: str) -> dict[str, Any]:
+        """Write base64-encoded keystrokes/bytes to an active PTY session."""
+        sess = self._pty_sessions.get(session_id.strip())
+        if not sess or sess.closed:
+            return {"ok": False, "error": f"PTY session '{session_id}' not active."}
+        try:
+            raw = base64.b64decode(data_b64.encode("ascii"))
+            if raw:
+                os.write(sess.master_fd, raw)
+            return {"ok": True}
+        except (ValueError, OSError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def resize_pty(self, session_id: str, cols: int, rows: int) -> dict[str, Any]:
+        """Update PTY terminal dimensions (sends SIGWINCH to foreground app)."""
+        sess = self._pty_sessions.get(session_id.strip())
+        if not sess or sess.closed:
+            return {"ok": False, "error": f"PTY session '{session_id}' not active."}
+        try:
+            import fcntl
+            import termios
+
+            safe_cols = max(20, min(300, int(cols or 100)))
+            safe_rows = max(8, min(120, int(rows or 30)))
+            fcntl.ioctl(
+                sess.master_fd,
+                termios.TIOCSWINSZ,
+                struct.pack("HHHH", safe_rows, safe_cols, 0, 0),
+            )
+            return {"ok": True, "cols": safe_cols, "rows": safe_rows}
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    async def close_pty(self, session_id: str) -> dict[str, Any]:
+        """Terminate an active PTY session and clean up file descriptors."""
+        sess = self._pty_sessions.pop(session_id.strip(), None)
+        if not sess:
+            return {"ok": True, "message": "Session already closed."}
+        if not sess.closed:
+            sess.closed = True
+            try:
+                asyncio.get_running_loop().remove_reader(sess.master_fd)
+            except Exception:
+                pass
+            try:
+                os.killpg(sess.proc.pid, signal.SIGHUP)
+            except (ProcessLookupError, PermissionError, OSError):
+                try:
+                    sess.proc.kill()
+                except ProcessLookupError:
+                    pass
+            try:
+                os.close(sess.master_fd)
+            except OSError:
+                pass
+        if sess.wait_task and not sess.wait_task.done():
+            sess.wait_task.cancel()
+        return {"ok": True, "session_id": sess.session_id}

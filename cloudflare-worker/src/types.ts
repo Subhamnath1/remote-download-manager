@@ -79,6 +79,18 @@ export type AgentInboundMessage =
       previous_gid?: string;
       replaced_in_place?: boolean;
       data?: Record<string, unknown>;
+    }
+  | {
+      type: "pty_output";
+      device_id: string;
+      session_id: string;
+      data_b64: string;
+    }
+  | {
+      type: "pty_exit";
+      device_id: string;
+      session_id: string;
+      exit_code: number;
     };
 
 export type HubOutboundCommand =

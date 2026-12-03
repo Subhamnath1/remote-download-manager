@@ -465,3 +465,52 @@ async def test_collect_snapshot_transient_aria2_grace(tmp_path: Path, monkeypatc
     assert revive_calls == 1
 
 
+async def test_pty_interactive_shell_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import base64
+    import platform
+
+    if platform.system().lower() == "windows":
+        return
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "CLOUDFLARE_HUB_WS_URL=wss://hub.example.workers.dev/ws/device\n"
+        "DEVICE_AUTH_TOKEN=devsecret\n"
+        "DEVICE_ID=phone-1\n"
+        "ARIA2_RPC_SECRET=aria2sec\n",
+        encoding="utf-8",
+    )
+    for var in ("CLOUDFLARE_HUB_WS_URL", "DEVICE_AUTH_TOKEN", "DEVICE_ID", "ARIA2_RPC_SECRET"):
+        monkeypatch.delenv(var, raising=False)
+
+    cfg = load_settings(env_file=env_file, base_dir=tmp_path)
+    agent = DeviceAgent(settings=cfg, service=_StubService())  # type: ignore[arg-type]
+
+    chunks: list[bytes] = []
+    got_marker = asyncio.Event()
+
+    def on_out(_sid: str, b64: str) -> None:
+        raw = base64.b64decode(b64.encode("ascii"))
+        chunks.append(raw)
+        if b"PTY_OK_123" in b"".join(chunks):
+            got_marker.set()
+
+    res = await agent._tools.start_pty_session(
+        on_output=on_out,
+        on_exit=lambda _sid, _rc: None,
+        session_id="test-pty",
+        cwd=str(tmp_path),
+        cols=90,
+        rows=28,
+    )
+    assert res["ok"] is True
+    assert agent._tools.resize_pty("test-pty", 120, 40)["ok"] is True
+
+    cmd_b64 = base64.b64encode(b"echo PTY_OK_123\r").decode("ascii")
+    assert agent._tools.write_pty_input("test-pty", cmd_b64)["ok"] is True
+
+    await asyncio.wait_for(got_marker.wait(), timeout=5.0)
+    assert (await agent._tools.close_pty("test-pty"))["ok"] is True
+
+
+

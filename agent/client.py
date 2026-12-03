@@ -116,6 +116,7 @@ class DeviceAgent:
         self._last_tasks: list[DownloadTask] = []
         self._last_stats: Any = None
         self._last_aria2_revive_at = 0.0
+        self._active_ws: Any = None
 
     async def _safe_ws_send(self, ws: Any, payload: dict[str, Any], timeout: float = 10.0) -> None:
         """Serialize and bound WebSocket sends so half-open sockets fail fast."""
@@ -415,6 +416,16 @@ class DeviceAgent:
             "shell_jobs": lambda _: asyncio.sleep(0, result=self._tools.list_shell_jobs()),
             "shell_job": lambda a: asyncio.sleep(0, result=self._tools.get_shell_job(str(a.get("job_id", "")))),
             "shell_kill": lambda a: self._tools.kill_shell_job(str(a.get("job_id", ""))),
+            "pty_open": self._tool_pty_open,
+            "pty_input": lambda a: asyncio.sleep(
+                0,
+                result=self._tools.write_pty_input(str(a.get("session_id", "")), str(a.get("data_b64", ""))),
+            ),
+            "pty_resize": lambda a: asyncio.sleep(
+                0,
+                result=self._tools.resize_pty(str(a.get("session_id", "")), int(a.get("cols", 100)), int(a.get("rows", 30))),
+            ),
+            "pty_close": lambda a: self._tools.close_pty(str(a.get("session_id", ""))),
             "get_file": self._tool_get_file,
             "self_update": self._tool_self_update,
         }
@@ -423,6 +434,47 @@ class DeviceAgent:
         if fn is None:
             return {"ok": False, "error": f"Unknown tool: {tool_name}"}
         return await fn(args)
+
+    async def _send_pty_event(self, payload: dict[str, Any]) -> None:
+        ws = self._active_ws
+        if ws is None:
+            return
+        try:
+            await self._safe_ws_send(ws, payload, timeout=5.0)
+        except Exception:
+            pass
+
+    async def _tool_pty_open(self, args: dict[str, Any]) -> dict[str, Any]:
+        loop = asyncio.get_running_loop()
+
+        def _on_output(sid: str, data_b64: str) -> None:
+            loop.create_task(
+                self._send_pty_event({
+                    "type": "pty_output",
+                    "device_id": self._settings.device_id,
+                    "session_id": sid,
+                    "data_b64": data_b64,
+                })
+            )
+
+        def _on_exit(sid: str, rc: int) -> None:
+            loop.create_task(
+                self._send_pty_event({
+                    "type": "pty_exit",
+                    "device_id": self._settings.device_id,
+                    "session_id": sid,
+                    "exit_code": rc,
+                })
+            )
+
+        return await self._tools.start_pty_session(
+            on_output=_on_output,
+            on_exit=_on_exit,
+            session_id=str(args["session_id"]) if args.get("session_id") else None,
+            cwd=str(args["cwd"]) if args.get("cwd") else None,
+            cols=int(args.get("cols", 100)),
+            rows=int(args.get("rows", 30)),
+        )
 
     async def _tool_orphans(self, _: dict[str, Any]) -> dict[str, Any]:
         tasks, _ = await self._service.list_tasks(stopped_limit=50)
@@ -762,6 +814,7 @@ class DeviceAgent:
                     close_timeout=5,
                     happy_eyeballs_delay=0.25,
                 ) as ws:
+                    self._active_ws = ws
                     backoff = 2
                     self._last_hub_rx = time.monotonic()
                     self._awaiting_ack_since = None
@@ -838,6 +891,10 @@ class DeviceAgent:
                     task = asyncio.create_task(self._run_and_reply_rpc(ws, msg))
                     rpc_tasks.add(task)
                     task.add_done_callback(rpc_tasks.discard)
+                elif msg_type == "pty_input":
+                    self._tools.write_pty_input(str(msg.get("session_id", "")), str(msg.get("data_b64", "")))
+                elif msg_type == "pty_resize":
+                    self._tools.resize_pty(str(msg.get("session_id", "")), int(msg.get("cols", 100)), int(msg.get("rows", 30)))
                 elif msg_type == "set_live_mode":
                     if msg.get("enabled"):
                         ttl = float(msg.get("ttl_seconds", 45))
