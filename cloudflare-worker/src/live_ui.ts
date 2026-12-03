@@ -709,7 +709,7 @@ export function renderLiveViewHtml(opts: {
           </div>
           <div class="wt-toolbar">
             <span class="badge active" id="ptyStatusBadge">PTY READY</span>
-            <button class="btn sm primary" id="termEchoBtn" title="0ms speculative local echo for fast typing">Echo: Instant</button>
+            <button class="btn sm" id="termEchoBtn" title="Toggle speculative local echo in xterm canvas">Echo: Raw</button>
             <button class="btn sm" id="termWideBtn" title="Enable wide horizontal scrollbar for long commands &amp; nano">Wide Scroll: OFF</button>
             <button class="btn sm" id="termFontDownBtn">A-</button>
             <button class="btn sm" id="termFontUpBtn">A+</button>
@@ -1940,7 +1940,7 @@ function sendPtyResize(tab, cols, rows) {
   }
 }
 
-let instantEcho = true;
+let instantEcho = false;
 let wideScrollMode = false;
 
 function applyPtyOutputWithEchoDedup(tab, bytes) {
@@ -2159,7 +2159,11 @@ function createTermTab() {
 }
 
 function focusTermInput() {
+  const fast = document.getElementById("wtFastInput");
   const tab = getActiveTerm();
+  const isAlt = tab && tab.term && tab.term.buffer && tab.term.buffer.active && tab.term.buffer.active.type === "alternate";
+  if (isAlt && tab && tab.term) { tab.term.focus(); return; }
+  if (fast) { fast.focus(); return; }
   if (tab && tab.term) tab.term.focus();
   else document.getElementById("termInput")?.focus();
 }
@@ -2273,6 +2277,9 @@ document.getElementById("wtFastSendBtn")?.addEventListener("click", sendFastInpu
 document.getElementById("wtFastInput")?.addEventListener("keydown", (e) => {
   const tab = getActiveTerm();
   if (e.key === "Enter") { e.preventDefault(); sendFastInput(); }
+  else if (e.ctrlKey && e.key.toLowerCase() === "c" && e.target.selectionStart === e.target.selectionEnd) {
+    if (tab && tab.term && tab.ptyConnected) { e.preventDefault(); sendPtyData(tab, "\\x03"); }
+  }
   else if (e.key === "ArrowUp" && tab && tab.history) {
     e.preventDefault();
     if (tab.histIdx + 1 < tab.history.length) { tab.histIdx++; e.target.value = tab.history[tab.histIdx]; }
@@ -2686,7 +2693,8 @@ document.getElementById("termEchoBtn")?.addEventListener("click", (e) => {
   instantEcho = !instantEcho;
   e.currentTarget.textContent = instantEcho ? "Echo: Instant" : "Echo: Raw";
   e.currentTarget.classList.toggle("primary", instantEcho);
-  focusTermInput();
+  const t = getActiveTerm();
+  if (t) { t.echoQueue = []; t.bsQueue = 0; t.typedCount = 0; }
 });
 document.getElementById("termWideBtn")?.addEventListener("click", (e) => {
   wideScrollMode = !wideScrollMode;
