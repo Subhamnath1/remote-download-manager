@@ -345,11 +345,78 @@ export function renderLiveViewHtml(opts: {
   .badge.complete { color: var(--green); background: var(--green-soft); border-color: rgba(16,185,129,0.3); }
   .badge.error { color: var(--red); background: var(--red-soft); border-color: rgba(239,68,68,0.3); }
 
-  .pbar { height: 7px; border-radius: 999px; background: rgba(148,163,184,0.14); overflow: hidden; position: relative; }
-  .pfill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width var(--t-med) var(--ease); }
+  .pbar { height: 8px; border-radius: 999px; background: rgba(148,163,184,0.14); overflow: hidden; position: relative; }
+  .pfill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width 140ms linear; position: relative; }
   .pfill.complete { background: var(--green); }
   .pfill.error { background: var(--red); }
   .pfill.paused { background: var(--purple); }
+
+  /* 6 Distinct Custom Progress Bar Designs */
+  @keyframes pbarShimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(200%); } }
+  @keyframes pbarStripe { 0% { background-position: 0 0; } 100% { background-position: 28px 0; } }
+
+  /* 1. Neon Flow (shimmer beam + glowing spark tip) */
+  html[data-pbar="neon-flow"] .pbar { height: 9px; box-shadow: inset 0 1px 3px rgba(0,0,0,0.45); }
+  html[data-pbar="neon-flow"] .pfill.active::before {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent);
+    animation: pbarShimmer 1.6s infinite linear;
+  }
+  html[data-pbar="neon-flow"] .pfill.active::after {
+    content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 6px;
+    background: #fff; border-radius: 999px; box-shadow: 0 0 10px #fff, 0 0 16px var(--accent);
+  }
+
+  /* 2. Segmented LED Matrix (discrete blocks) */
+  html[data-pbar="segmented"] .pbar { height: 11px; border-radius: 3px; background: rgba(148,163,184,0.12); }
+  html[data-pbar="segmented"] .pfill { border-radius: 2px; }
+  html[data-pbar="segmented"] .pbar::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(90deg, transparent 0 10px, rgba(6,9,15,0.85) 10px 13px);
+  }
+
+  /* 3. Striped Industrial (45-deg animated barber-pole) */
+  html[data-pbar="striped"] .pbar { height: 10px; border-radius: 5px; border: 1px solid rgba(148,163,184,0.2); }
+  html[data-pbar="striped"] .pfill { border-radius: 4px; }
+  html[data-pbar="striped"] .pfill.active {
+    background-image: linear-gradient(
+      45deg,
+      rgba(255,255,255,0.22) 25%, transparent 25%,
+      transparent 50%, rgba(255,255,255,0.22) 50%,
+      rgba(255,255,255,0.22) 75%, transparent 75%, transparent
+    ), linear-gradient(90deg, var(--accent), var(--accent-2));
+    background-size: 28px 28px, 100% 100%;
+    animation: pbarStripe 0.8s linear infinite;
+  }
+
+  /* 4. Cyber Notch (angled chamfered geometry + ruler ticks) */
+  html[data-pbar="cyber-notch"] .pbar {
+    height: 11px; border-radius: 0;
+    clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+    background: repeating-linear-gradient(90deg, rgba(148,163,184,0.16) 0 1px, rgba(148,163,184,0.06) 1px 20px);
+  }
+  html[data-pbar="cyber-notch"] .pfill { border-radius: 0; clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 100%, 0 100%); }
+
+  /* 5. Liquid Wave (taller pill + dual sheen) */
+  html[data-pbar="liquid-wave"] .pbar { height: 12px; border-radius: 999px; background: rgba(15,23,42,0.85); border: 1px solid var(--border); }
+  html[data-pbar="liquid-wave"] .pfill {
+    background: linear-gradient(180deg, rgba(255,255,255,0.28) 0%, transparent 55%), linear-gradient(90deg, var(--accent), var(--accent-2), var(--green));
+    box-shadow: 0 0 12px var(--accent-soft);
+  }
+  html[data-pbar="liquid-wave"] .pfill.active::before {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.32), transparent);
+    animation: pbarShimmer 2s ease-in-out infinite;
+  }
+
+  /* 6. Minimal Precision Rail (3px hairline + glowing thumb) */
+  html[data-pbar="minimal-rail"] .pbar { height: 3px; overflow: visible; margin: 5px 0; background: rgba(148,163,184,0.22); }
+  html[data-pbar="minimal-rail"] .pfill { overflow: visible; }
+  html[data-pbar="minimal-rail"] .pfill.active::after {
+    content: ""; position: absolute; right: -4px; top: 50%; width: 9px; height: 9px;
+    transform: translateY(-50%) rotate(45deg);
+    background: var(--accent); border: 1.5px solid #fff; box-shadow: 0 0 10px var(--accent);
+  }
   .task-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
   /* Compact Task Table */
@@ -1035,6 +1102,26 @@ export function renderLiveViewHtml(opts: {
               </select>
             </div>
             <div class="stat-tile">
+              <div class="stat-tile-k">Progress Bar Design</div>
+              <select class="select" id="prefPbarStyle" style="width:100%;margin-top:6px;">
+                <option value="neon-flow">Neon Flow (Shimmer + Spark)</option>
+                <option value="segmented">Segmented LED Matrix</option>
+                <option value="striped">Striped Industrial (45deg)</option>
+                <option value="cyber-notch">Cyber Notch + Ruler</option>
+                <option value="liquid-wave">Liquid Wave Pill</option>
+                <option value="minimal-rail">Minimal Precision Rail</option>
+              </select>
+              <div class="pbar" style="margin-top:9px;"><div class="pfill active" style="width:68%;"></div></div>
+            </div>
+            <div class="stat-tile">
+              <div class="stat-tile-k">Download Size Format</div>
+              <select class="select" id="prefSizeFormat" style="width:100%;margin-top:6px;">
+                <option value="auto">Auto (1.45 GB)</option>
+                <option value="gb_mb">Compound (1 GB 460 MB)</option>
+                <option value="mb_only">Always MB (1484.8 MB)</option>
+              </select>
+            </div>
+            <div class="stat-tile">
               <div class="stat-tile-k">Surface Effects</div>
               <div style="display:flex;gap:8px;margin-top:8px;">
                 <button class="btn sm" id="toggleGlassBtn" style="flex:1;">Glass: ON</button>
@@ -1211,6 +1298,8 @@ let prefs = {
   density: "comfortable",
   motion: "fluid",
   radius: "rounded",
+  pbarStyle: "neon-flow",
+  sizeFormat: "auto",
   scale: 100,
   glass: true,
   grid: true,
@@ -1227,6 +1316,7 @@ function applyPrefs() {
   document.documentElement.setAttribute("data-density", prefs.density);
   document.documentElement.setAttribute("data-motion", prefs.motion);
   document.documentElement.setAttribute("data-radius", prefs.radius || "rounded");
+  document.documentElement.setAttribute("data-pbar", prefs.pbarStyle || "neon-flow");
   document.documentElement.setAttribute("data-glass", prefs.glass === false ? "off" : "on");
   document.documentElement.setAttribute("data-grid", prefs.grid === false ? "off" : "on");
   document.documentElement.style?.setProperty?.("--ui-scale", String((prefs.scale || 100) / 100));
@@ -1236,6 +1326,8 @@ function applyPrefs() {
   const pd = document.getElementById("prefDensity"); if (pd) pd.value = prefs.density;
   const pm = document.getElementById("prefMotion"); if (pm) pm.value = prefs.motion;
   const pr = document.getElementById("prefRadius"); if (pr) pr.value = prefs.radius || "rounded";
+  const pp = document.getElementById("prefPbarStyle"); if (pp) pp.value = prefs.pbarStyle || "neon-flow";
+  const psf = document.getElementById("prefSizeFormat"); if (psf) psf.value = prefs.sizeFormat || "auto";
   const ps = document.getElementById("prefScale"); if (ps) ps.value = String(prefs.scale || 100);
   const sl = document.getElementById("scaleValLbl"); if (sl) sl.textContent = (prefs.scale || 100) + "%";
   const gb = document.getElementById("toggleGlassBtn"); if (gb) gb.textContent = "Glass: " + (prefs.glass === false ? "OFF" : "ON");
@@ -1268,8 +1360,18 @@ function esc(s) {
 }
 function fmtBytes(n) {
   if (!n || n <= 0) return "0 B";
+  const val = Number(n);
+  const mode = (prefs && prefs.sizeFormat) || "auto";
+  if (mode === "gb_mb") {
+    const gb = Math.floor(val / 1073741824);
+    const mb = Math.floor((val % 1073741824) / 1048576);
+    if (gb > 0) return gb + " GB " + mb + " MB";
+    if (val >= 1048576) return (val / 1048576).toFixed(1) + " MB";
+  } else if (mode === "mb_only") {
+    if (val >= 102400) return (val / 1048576).toFixed(1) + " MB";
+  }
   const u = ["B","KB","MB","GB","TB"];
-  let v = Number(n), i = 0;
+  let v = val, i = 0;
   while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
   return i === 0 ? Math.round(v) + " " + u[i] : v.toFixed(2) + " " + u[i];
 }
@@ -1629,10 +1731,45 @@ function renderActiveFocus(activeOnlyTasks, scopedDevs) {
   }).join("");
 }
 
-/* Keyed Zero-Flicker Task Renderer */
+/* Keyed Zero-Flicker Task Renderer + 60fps Smooth Interpolator */
 const taskNodes = new Map();
+const smoothAnchors = new Map();
+let smoothRafId = 0;
+let lastSmoothPaint = 0;
 let lastTaskSig = "";
 let lastTaskMode = "";
+
+function startSmoothProgressLoop() {
+  if (smoothRafId || typeof requestAnimationFrame !== "function") return;
+  const step = (nowMs) => {
+    smoothRafId = 0;
+    if (prefs.motion === "reduced" || document.visibilityState === "hidden" || activeView !== "downloads" || smoothAnchors.size === 0) {
+      return;
+    }
+    if (nowMs - lastSmoothPaint >= 65) {
+      lastSmoothPaint = nowMs;
+      const now = Date.now();
+      for (const [key, anc] of smoothAnchors.entries()) {
+        const el = taskNodes.get(key);
+        if (!el || !anc || anc.spd <= 0 || anc.tot <= 0) continue;
+        const dt = Math.min(2.6, Math.max(0, (now - anc.ts) / 1000));
+        const estComp = Math.min(anc.tot, anc.comp + anc.spd * dt);
+        const pct = Math.min(100, (estComp / anc.tot) * 100);
+        const rem = anc.tot > estComp ? Math.max(0, Math.round((anc.tot - estComp) / anc.spd)) : 0;
+        const pf = el.querySelector(".pfill");
+        if (pf) pf.style.width = pct.toFixed(2) + "%";
+        const pEl = el.querySelector(".tm-pct");
+        if (pEl) pEl.innerHTML = svgIcon("barChart", "ico-sm") + " " + esc(pct.toFixed(2) + "%");
+        const bEl = el.querySelector(".tm-bytes");
+        if (bEl) bEl.innerHTML = svgIcon("save", "ico-sm") + " " + esc(fmtBytes(estComp) + " / " + fmtBytes(anc.tot));
+        const eEl = el.querySelector(".tm-eta");
+        if (eEl) eEl.innerHTML = svgIcon("clock", "ico-sm") + " " + esc(fmtEta(rem));
+      }
+    }
+    smoothRafId = requestAnimationFrame(step);
+  };
+  smoothRafId = requestAnimationFrame(step);
+}
 
 function renderTasks() {
   const container = document.getElementById("taskContainer");
@@ -1779,7 +1916,25 @@ function renderTasks() {
     if (needReorder && container.children[idx] !== el) {
       container.insertBefore(el, container.children[idx] || null);
     }
+
+    if (task.status === "active" && task.download_speed > 0 && task.total_length > 0) {
+      const prevA = smoothAnchors.get(key);
+      if (!prevA || prevA.comp !== Number(task.completed_length) || prevA.spd !== Number(task.download_speed)) {
+        smoothAnchors.set(key, {
+          comp: Number(task.completed_length || 0),
+          spd: Number(task.download_speed || 0),
+          tot: Number(task.total_length || 0),
+          ts: Date.now(),
+        });
+      }
+    } else {
+      smoothAnchors.delete(key);
+    }
   });
+  for (const k of Array.from(smoothAnchors.keys())) {
+    if (!activeKeys.has(k)) smoothAnchors.delete(k);
+  }
+  if (smoothAnchors.size > 0) startSmoothProgressLoop();
 }
 
 function buildTaskButtonsHtml(devId, task) {
@@ -2576,11 +2731,13 @@ document.getElementById("prefTheme")?.addEventListener("change", (e) => { prefs.
 document.getElementById("prefDensity")?.addEventListener("change", (e) => { prefs.density = e.target.value; applyPrefs(); });
 document.getElementById("prefMotion")?.addEventListener("change", (e) => { prefs.motion = e.target.value; applyPrefs(); });
 document.getElementById("prefRadius")?.addEventListener("change", (e) => { prefs.radius = e.target.value; applyPrefs(); });
+document.getElementById("prefPbarStyle")?.addEventListener("change", (e) => { prefs.pbarStyle = e.target.value; applyPrefs(); toast("Progress style: " + prefs.pbarStyle); });
+document.getElementById("prefSizeFormat")?.addEventListener("change", (e) => { prefs.sizeFormat = e.target.value; applyPrefs(); render(false); toast("Size format: " + prefs.sizeFormat); });
 document.getElementById("prefScale")?.addEventListener("input", (e) => { prefs.scale = Number(e.target.value); applyPrefs(); });
 document.getElementById("toggleGlassBtn")?.addEventListener("click", () => { prefs.glass = prefs.glass === false; applyPrefs(); });
 document.getElementById("toggleGridBtn")?.addEventListener("click", () => { prefs.grid = prefs.grid === false; applyPrefs(); });
 document.getElementById("resetPrefsBtn")?.addEventListener("click", () => {
-  prefs = { theme: "obsidian", density: "comfortable", motion: "fluid", radius: "rounded", scale: 100, glass: true, grid: true, sidebarCollapsed: false, pinned: [] };
+  prefs = { theme: "obsidian", density: "comfortable", motion: "fluid", radius: "rounded", pbarStyle: "neon-flow", sizeFormat: "auto", scale: 100, glass: true, grid: true, sidebarCollapsed: false, pinned: [] };
   applyPrefs(); render(false); toast("Reset");
 });
 document.getElementById("exportPrefsBtn")?.addEventListener("click", () => { navigator.clipboard?.writeText(JSON.stringify(prefs, null, 2)); toast("Prefs copied"); });

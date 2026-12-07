@@ -511,6 +511,10 @@ test("Nexus v5 UI executes cleanly in mock DOM, keeps fleet order deterministic,
   assert.match(html, /pty_resize/);
   assert.match(html, /xterm\.min\.js/);
   assert.match(html, /quickGDownloadBtn/);
+  assert.match(html, /prefPbarStyle/);
+  assert.match(html, /prefSizeFormat/);
+  assert.match(html, /data-pbar="segmented"/);
+  assert.match(html, /startSmoothProgressLoop/);
 });
 
 test("normalizeGoogleDriveInput supports Drive share URLs and bare file IDs", () => {
