@@ -1868,18 +1868,19 @@ function updateBatchBar() {
 async function openTaskInspector(dev, gid) {
   const task = ((state.snapshots && state.snapshots[dev]) || []).find(t => t.gid === gid);
   if (!task) return;
-  document.getElementById("drawerTitle").textContent = "Task Inspector";
+  const isGdown = String(task.gid || "").startsWith("gd_");
+  document.getElementById("drawerTitle").textContent = isGdown ? "gdown Task Inspector" : "Task Inspector";
   const body = document.getElementById("drawerBody");
   body.innerHTML =
     '<div class="stat-tile" style="margin-bottom:10px;"><div class="stat-tile-k">Filename</div><div class="stat-tile-v">' + esc(task.filename) + '</div></div>' +
     '<div class="stat-tile" style="margin-bottom:10px;"><div class="stat-tile-k">Path</div><div class="stat-tile-v mono" style="font-size:0.78rem;">' + esc(task.file_path || task.dir_path) + '</div></div>' +
-    '<div class="stat-tile" style="margin-bottom:10px;"><div class="stat-tile-k">GID / Connections</div><div class="stat-tile-v mono">' + esc(task.gid) + ' · ' + (task.connections || 0) + ' conns</div></div>' +
+    '<div class="stat-tile" style="margin-bottom:10px;"><div class="stat-tile-k">GID / Engine</div><div class="stat-tile-v mono">' + esc(task.gid) + ' · ' + (isGdown ? 'gdown' : ((task.connections || 0) + ' conns')) + '</div></div>' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">' +
       '<button class="btn sm" data-copy-text="' + esc(task.gid) + '">Copy GID</button>' +
       '<button class="btn sm" data-copy-text="' + esc(task.file_path || "") + '">Copy Path</button>' +
-      '<button class="btn sm" data-insp-mirror="' + esc(dev) + '" data-insp-gid="' + esc(task.gid) + '">' + svgIcon("plus", "ico-sm") + ' Add Mirror</button>' +
+      (isGdown ? '' : '<button class="btn sm" data-insp-mirror="' + esc(dev) + '" data-insp-gid="' + esc(task.gid) + '">' + svgIcon("plus", "ico-sm") + ' Add Mirror</button>') +
     '</div>' +
-    '<div class="stat-tile"><div class="stat-tile-k">Live Aria2 Raw Telemetry</div><div id="inspRawOut" class="out-box" style="margin-top:6px;">Loading aria2_info...</div></div>';
+    '<div class="stat-tile"><div class="stat-tile-k">' + (isGdown ? 'Live gdown Raw Telemetry &amp; Logs' : 'Live Aria2 Raw Telemetry') + '</div><div id="inspRawOut" class="out-box" style="margin-top:6px;">Loading task info...</div></div>';
   document.getElementById("inspectorDrawer").classList.add("open");
   try {
     const res = await apiAction({ action: "exec_tool", device_id: dev, tool: "aria2_info", args: { gid } });
@@ -2705,7 +2706,9 @@ async function submitQuickQueue(isGDrive = false) {
     return toast("Enter a valid Google Drive file/folder link or File ID");
   }
   const url = info.isDocs ? applyDocsExportFormat(info.url, docsFmt) : info.url;
-  const engine = isGDrive ? "gdown" : (engineSel !== "auto" ? engineSel : undefined);
+  const engine = info.isDocs
+    ? (engineSel === "aria2" ? "aria2" : undefined)
+    : (isGDrive ? "gdown" : (engineSel !== "auto" ? engineSel : undefined));
 
   try {
     await apiAction({

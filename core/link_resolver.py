@@ -159,11 +159,14 @@ class LinkResolver:
         if docs_export:
             kind, file_id = docs_export
             export_map = {
-                "document": ("pdf", f"google-doc-{file_id[:8]}.pdf"),
-                "spreadsheets": ("xlsx", f"google-sheet-{file_id[:8]}.xlsx"),
-                "presentation": ("pptx", f"google-slides-{file_id[:8]}.pptx"),
+                "document": ("pdf", "google-doc"),
+                "spreadsheets": ("xlsx", "google-sheet"),
+                "presentation": ("pptx", "google-slides"),
             }
-            fmt, default_name = export_map[kind]
+            default_fmt, name_prefix = export_map[kind]
+            query_fmt = parse_qs(urlparse(validated).query).get("format", [""])[0].strip().lower()
+            fmt = query_fmt if re.fullmatch(r"[a-z0-9]{2,8}", query_fmt) else default_fmt
+            default_name = f"{name_prefix}-{file_id[:8]}.{fmt}"
             export_url = f"https://docs.google.com/{kind}/d/{file_id}/export?format={fmt}"
             return ResolvedLink(url=export_url, original_url=raw_url, filename=default_name)
 

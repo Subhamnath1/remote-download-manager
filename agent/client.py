@@ -218,7 +218,10 @@ class DeviceAgent:
                 stats = self._last_stats
             else:
                 aria2_ver = "offline"
-                tasks = []
+                if hasattr(self._service, "gdown_runner"):
+                    tasks = self._service.gdown_runner.list_tasks(stopped_limit=25)
+                else:
+                    tasks = []
                 stats = None
                 await self._maybe_revive_aria2()
 
@@ -541,7 +544,7 @@ class DeviceAgent:
             "gdown",
             timeout=120.0,
         )
-        self._service.gdown_runner._cached_version = None
+        self._service.gdown_runner.reset_cache()
         status = await self._service.gdown_runner.get_status()
         return {
             "ok": rc == 0 and bool(status.get("available")),

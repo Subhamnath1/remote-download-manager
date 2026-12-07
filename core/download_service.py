@@ -210,11 +210,13 @@ class DownloadService:
 
     async def pause_all(self) -> None:
         """Pause all active and waiting downloads."""
+        await self._gdown.pause_all()
         await self._rpc.pause_all()
         await self.safe_save_session()
 
     async def resume_all(self) -> None:
         """Resume all paused downloads."""
+        await self._gdown.resume_all()
         await self._rpc.unpause_all()
         await self.safe_save_session()
 

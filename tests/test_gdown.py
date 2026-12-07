@@ -37,6 +37,13 @@ def test_parse_size_token_and_tqdm_progress() -> None:
     assert total == 100 * 1024 * 1024
     assert speed == int(8.5 * 1024 * 1024)
 
+    unknown_line = "12.5MB [00:02, 4.00MB/s]"
+    parsed_u = parse_tqdm_progress(unknown_line)
+    assert parsed_u is not None
+    assert parsed_u[0] == int(12.5 * 1024 * 1024)
+    assert parsed_u[1] == 0
+    assert parsed_u[2] == 4 * 1024 * 1024
+
 
 def test_looks_like_html_error_file(tmp_path: Path) -> None:
     html_fake_zip = tmp_path / "archive.zip"
@@ -180,3 +187,113 @@ async def test_link_resolver_rejects_persistent_html_confirm_page() -> None:
     with patch("core.link_resolver.httpx.AsyncClient", side_effect=patched_client):
         with pytest.raises(InvalidLinkError, match="HTML confirmation page"):
             await resolver.resolve("https://drive.google.com/file/d/FILE1234567890/view")
+
+
+async def test_link_resolver_preserves_explicit_docs_export_format() -> None:
+    resolver = LinkResolver()
+    res_docx = await resolver.resolve(
+        "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOp/export?format=docx"
+    )
+    assert res_docx.url == "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOp/export?format=docx"
+    assert res_docx.filename == "google-doc-1AbCdEfG.docx"
+
+    res_csv = await resolver.resolve(
+        "https://docs.google.com/spreadsheets/d/1XyZaBcDeFgHiJkLm/export?format=csv"
+    )
+    assert res_csv.url == "https://docs.google.com/spreadsheets/d/1XyZaBcDeFgHiJkLm/export?format=csv"
+    assert res_csv.filename == "google-sheet-1XyZaBcD.csv"
+
+
+async def test_gdown_capability_probe_omits_removed_v6_flags(tmp_path: Path) -> None:
+    help_v6 = (
+        "usage: gdown [--continue] [--retries N] [--folder] [--format FORMAT] url_or_id\n"
+    ).encode("utf-8")
+
+    class _HelpProc:
+        def __init__(self, out: bytes) -> None:
+            self._out = out
+            self.returncode = 0
+
+        async def communicate(self) -> tuple[bytes, bytes]:
+            return self._out, b""
+
+    spawned_cmds: list[tuple[str, ...]] = []
+
+    async def fake_exec(*args, **kwargs):
+        if "--help" in args:
+            return _HelpProc(help_v6)
+        spawned_cmds.append(args)
+        return _FakeProc([b"100%|##########| 1.0M/1.0M [00:01<00:00, 1.0MB/s]\n"], returncode=0)
+
+    runner = GDownRunner(download_dir=tmp_path)
+    with (
+        patch("core.gdrive_runner.find_gdown_command", return_value=["gdown"]),
+        patch("asyncio.create_subprocess_exec", side_effect=fake_exec),
+    ):
+        await runner.start_download("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view")
+        await runner.start_download(
+            "https://drive.google.com/drive/folders/1FolderIdAbCdEfGhIj",
+            is_folder=True,
+        )
+        await asyncio.sleep(0.05)
+
+    assert len(spawned_cmds) == 2
+    file_cmd, folder_cmd = spawned_cmds
+    assert "--fuzzy" not in file_cmd
+    assert "--continue" in file_cmd
+    assert "--retries" in file_cmd
+    assert "--remaining-ok" not in folder_cmd
+    assert "--folder" in folder_cmd
+    assert str(tmp_path).rstrip("/") + "/" in folder_cmd
+
+
+async def test_service_pause_all_and_resume_all_include_gdown(tmp_path: Path) -> None:
+    class _HangingProc:
+        def __init__(self) -> None:
+            self.stdout = _FakeStdout([b" 10%|#         | 1.0M/10.0M [00:01<00:09, 1.0MB/s]\r"])
+            self.returncode: int | None = None
+            self._done = asyncio.Event()
+
+        async def wait(self) -> int:
+            await self._done.wait()
+            return self.returncode if self.returncode is not None else 0
+
+        def terminate(self) -> None:
+            self.returncode = -15
+            self._done.set()
+
+        def kill(self) -> None:
+            self.returncode = -9
+            self._done.set()
+
+    def aria2_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode())
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": "ok"})
+
+    rpc = Aria2RPCClient("http://127.0.0.1:6800/jsonrpc", secret="s")
+    await rpc.aclose()
+    rpc._client = httpx.AsyncClient(transport=httpx.MockTransport(aria2_handler))
+
+    runner = GDownRunner(download_dir=tmp_path)
+    runner._cached_caps = {"--continue", "--folder", "--retries"}
+    service = DownloadService(rpc=rpc, download_dir=tmp_path, gdown_runner=runner)
+
+    async def fake_exec(*args, **kwargs):
+        return _HangingProc()
+
+    with (
+        patch("core.gdrive_runner.find_gdown_command", return_value=["gdown"]),
+        patch("asyncio.create_subprocess_exec", side_effect=fake_exec),
+    ):
+        task = await service.queue_download("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view", engine="gdown")
+        await asyncio.sleep(0.02)
+        await service.pause_all()
+        paused = await service.get_task(task.gid)
+        assert paused.status == TaskStatus.PAUSED
+
+        await service.resume_all()
+        resumed = await service.get_task(task.gid)
+        assert resumed.status == TaskStatus.ACTIVE
+        await service.cancel(task.gid)
+
+    await rpc.aclose()

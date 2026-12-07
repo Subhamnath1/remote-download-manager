@@ -28,6 +28,10 @@ _TQDM_RE = re.compile(
     r"(?P<total>[0-9.]+(?:[kKmMgGtT]i?[bB]?)?)"
     r"(?:\s*\[[^\]]*?,\s*(?P<speed>[0-9.]+(?:[kKmMgGtT]i?[bB]?)/s))?"
 )
+_TQDM_UNKNOWN_TOTAL_RE = re.compile(
+    r"(?P<done>[0-9.]+(?:[kKmMgGtT]i?[bB]?))\s*"
+    r"\[[^\]]*?,\s*(?P<speed>[0-9.]+(?:[kKmMgGtT]i?[bB]?)/s)\]"
+)
 _TO_PATH_RE = re.compile(r"^To:\s*(?P<path>.+?)\s*$")
 _SIZE_TOKEN_RE = re.compile(r"^(?P<num>[0-9.]+)\s*(?P<unit>[kKmMgGtT]?i?[bB]?)$")
 
@@ -77,13 +81,21 @@ def parse_size_token(token: str) -> int:
 def parse_tqdm_progress(line: str) -> tuple[int, int, int] | None:
     """Extract (completed_bytes, total_bytes, speed_bps) from a tqdm progress line."""
     match = _TQDM_RE.search(line)
-    if not match:
-        return None
-    done_bytes = parse_size_token(match.group("done"))
-    total_bytes = parse_size_token(match.group("total"))
-    speed_raw = match.group("speed") or ""
-    speed_bps = parse_size_token(speed_raw[:-2]) if speed_raw.endswith("/s") else 0
-    return done_bytes, total_bytes, speed_bps
+    if match:
+        done_bytes = parse_size_token(match.group("done"))
+        total_bytes = parse_size_token(match.group("total"))
+        speed_raw = match.group("speed") or ""
+        speed_bps = parse_size_token(speed_raw[:-2]) if speed_raw.endswith("/s") else 0
+        return done_bytes, total_bytes, speed_bps
+
+    unknown_match = _TQDM_UNKNOWN_TOTAL_RE.search(line)
+    if unknown_match:
+        done_bytes = parse_size_token(unknown_match.group("done"))
+        speed_raw = unknown_match.group("speed") or ""
+        speed_bps = parse_size_token(speed_raw[:-2]) if speed_raw.endswith("/s") else 0
+        return done_bytes, 0, speed_bps
+
+    return None
 
 
 def _sanitize_filename(name: str) -> str:
@@ -143,6 +155,7 @@ class _GDownJob:
     finished_at: float | None = None
     paused_requested: bool = False
     cancel_requested: bool = False
+    last_notify_at: float = 0.0
 
     def to_task(self) -> DownloadTask:
         display_name = self.filename or self.custom_filename or f"gdrive-{self.gid[3:11]}"
@@ -198,10 +211,39 @@ class GDownRunner:
         self._on_update = on_update
         self._jobs: dict[str, _GDownJob] = {}
         self._cached_version: str | None = None
+        self._cached_caps: set[str] | None = None
+
+    def reset_cache(self) -> None:
+        """Clear cached gdown version and CLI flag capabilities."""
+        self._cached_version = None
+        self._cached_caps = None
 
     @staticmethod
     def is_available() -> bool:
         return find_gdown_command() is not None
+
+    async def _probe_capabilities(self, cmd_prefix: list[str]) -> set[str]:
+        """Inspect `gdown --help` so we only pass flags supported by the installed version."""
+        if self._cached_caps is not None:
+            return self._cached_caps
+        caps: set[str] = set()
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd_prefix,
+                "--help",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+            )
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=5.0)
+            help_text = out.decode("utf-8", errors="ignore")
+            for flag in ("--fuzzy", "--remaining-ok", "--continue", "--retries", "--folder", "--format", "--speed"):
+                if flag in help_text:
+                    caps.add(flag)
+        except Exception:
+            # Conservative fallback compatible with both gdown 5.x and 6.x
+            caps = {"--continue", "--folder"}
+        self._cached_caps = caps
+        return caps
 
     async def get_status(self) -> dict[str, Any]:
         cmd = find_gdown_command()
@@ -257,22 +299,35 @@ class GDownRunner:
             status=TaskStatus.ACTIVE,
         )
         self._jobs[gid] = job
-        self._spawn_job(job, cmd_prefix)
+        caps = await self._probe_capabilities(cmd_prefix)
+        self._spawn_job(job, cmd_prefix, caps)
         return job.to_task()
 
-    def _spawn_job(self, job: _GDownJob, cmd_prefix: list[str]) -> None:
+    def _spawn_job(self, job: _GDownJob, cmd_prefix: list[str], caps: set[str] | None = None) -> None:
+        supported = caps if caps is not None else (self._cached_caps or {"--continue", "--folder"})
         args: list[str] = [*cmd_prefix]
+        if "--continue" in supported:
+            args.append("--continue")
+        if "--retries" in supported:
+            args.extend(["--retries", "3"])
+
         if job.is_folder:
-            args.extend(["--folder", "--continue", "--remaining-ok", job.url])
+            if "--folder" in supported:
+                args.append("--folder")
+            if "--remaining-ok" in supported:
+                args.append("--remaining-ok")
+            args.append(job.url)
             if job.custom_filename:
                 out_dir = Path(job.dir_path) / job.custom_filename
                 out_dir.mkdir(parents=True, exist_ok=True)
                 job.file_path = str(out_dir)
-                args.extend(["-O", str(out_dir)])
+                args.extend(["-O", f"{str(out_dir).rstrip('/')}/"])
             else:
-                args.extend(["-O", job.dir_path])
+                args.extend(["-O", f"{job.dir_path.rstrip('/')}/"])
         else:
-            args.extend(["--fuzzy", "--continue", job.url])
+            if "--fuzzy" in supported:
+                args.append("--fuzzy")
+            args.append(job.url)
             if job.custom_filename:
                 out_file = Path(job.dir_path) / job.custom_filename
                 job.file_path = str(out_file)
@@ -373,6 +428,10 @@ class GDownRunner:
                 except OSError:
                     pass
             job.download_speed = speed_bps
+            now = time.monotonic()
+            if (now - job.last_notify_at) >= 1.0:
+                job.last_notify_at = now
+                self._notify()
             return
 
         # Keep non-progress diagnostic lines in log buffer
@@ -466,8 +525,25 @@ class GDownRunner:
         if not cmd_prefix:
             raise InvalidLinkError("gdown is not installed on this device.")
         if job.status in {TaskStatus.PAUSED, TaskStatus.ERROR}:
-            self._spawn_job(job, cmd_prefix)
+            caps = await self._probe_capabilities(cmd_prefix)
+            self._spawn_job(job, cmd_prefix, caps)
         return job.to_task()
+
+    async def pause_all(self) -> int:
+        count = 0
+        for gid, job in list(self._jobs.items()):
+            if job.status == TaskStatus.ACTIVE:
+                await self.pause(gid)
+                count += 1
+        return count
+
+    async def resume_all(self) -> int:
+        count = 0
+        for gid, job in list(self._jobs.items()):
+            if job.status == TaskStatus.PAUSED:
+                await self.resume(gid)
+                count += 1
+        return count
 
     async def cancel(self, gid: str, delete_partial: bool = False) -> None:
         job = self._jobs.get(gid)
