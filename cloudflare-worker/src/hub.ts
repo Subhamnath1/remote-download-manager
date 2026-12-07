@@ -526,6 +526,19 @@ export class DeviceHub extends DurableObject<Env> {
     this.ensureSchema();
     const tags = this.ctx.getTags(ws);
     if (tags.includes("live-viewer")) {
+      const rawViewer = typeof message === "string" ? message : new TextDecoder().decode(message);
+      try {
+        const vp = JSON.parse(rawViewer) as { type?: string; device_id?: string };
+        if ((vp.type === "pty_input" || vp.type === "pty_resize") && vp.device_id) {
+          const devSockets = this.getOpenDeviceSockets(vp.device_id);
+          if (devSockets[0]) {
+            safeWebSocketSend(devSockets[0], rawViewer);
+          }
+          return;
+        }
+      } catch {
+        // Not JSON or ping — fall through to live state sync
+      }
       this.notifyDevicesLiveMode(true, 45);
       safeWebSocketSend(ws, JSON.stringify(this.getLiveStatePayload()));
       return;
@@ -581,6 +594,13 @@ export class DeviceHub extends DurableObject<Env> {
             ttl_seconds: 45,
           } satisfies HubOutboundCommand),
         );
+      }
+      return;
+    }
+
+    if (parsed.type === "pty_output" || parsed.type === "pty_exit") {
+      for (const viewer of getActiveDeviceSockets(this.ctx.getWebSockets("live-viewer"))) {
+        safeWebSocketSend(viewer, raw);
       }
       return;
     }

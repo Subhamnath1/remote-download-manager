@@ -293,7 +293,7 @@ test("rebuilt Live View UI has valid inline JS, fonts, motion modes, responsive 
   assert.match(html, /wt-window/);
   assert.match(html, /createTermTab/);
   assert.match(html, /ansiToHtml/);
-  assert.match(html, /getAutocompleteMatch/);
+  assert.match(html, /openPtyForTab/);
   assert.match(html, /openCmdPalette/);
   assert.match(html, /cwd: tab\.cwd \|\| "~"/);
 
@@ -504,9 +504,12 @@ test("Nexus v5 UI executes cleanly in mock DOM, keeps fleet order deterministic,
   assert.match(html, /view-active/);
   assert.match(html, /activeSpark/);
   assert.match(html, /activeFocusList/);
-  assert.match(html, /serverConsoleCard/);
-  assert.match(html, /shell_bg_logs/);
-  assert.match(html, /shell_bg_kill/);
+  assert.match(html, /wtXtermHost/);
+  assert.match(html, /wtKeybar/);
+  assert.match(html, /pty_open/);
+  assert.match(html, /pty_input/);
+  assert.match(html, /pty_resize/);
+  assert.match(html, /xterm\.min\.js/);
   assert.match(html, /quickGDownloadBtn/);
 });
 

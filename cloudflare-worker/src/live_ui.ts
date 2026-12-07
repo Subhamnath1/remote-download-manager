@@ -21,6 +21,9 @@ export function renderLiveViewHtml(opts: {
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css" />
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>
 <style>
   :root {
     --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
@@ -356,41 +359,75 @@ export function renderLiveViewHtml(opts: {
   th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); background: var(--bg-elev); }
   tr:hover td { background: var(--surface-2); }
 
-  /* Windows Terminal CLI */
+  /* 100% Windows CMD / Windows Terminal PTY */
   .wt-window {
-    background: #070b12; border: 1px solid var(--border); border-radius: var(--radius);
-    overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--shadow);
+    background: #0c0c0c; border: 1px solid #2d2d30; border-radius: 8px;
+    overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(0,0,0,0.65);
   }
-  .wt-window.maximized { position: fixed; inset: 12px; z-index: 60; }
+  .wt-window.maximized { position: fixed; inset: 8px; z-index: 65; border-radius: 6px; }
   .wt-titlebar {
-    background: #0d1320; border-bottom: 1px solid var(--border);
-    padding: 7px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    background: #1f1f1f; border-bottom: 1px solid #2d2d30;
+    padding: 0 0 0 8px; min-height: 38px; display: flex; align-items: stretch; justify-content: space-between; gap: 6px; flex-wrap: wrap;
   }
-  .wt-tabs { display: flex; align-items: center; gap: 5px; overflow-x: auto; flex: 1; min-width: 0; }
+  .wt-tabs { display: flex; align-items: flex-end; gap: 3px; overflow-x: auto; flex: 1; min-width: 0; padding-top: 5px; }
   .wt-tab {
-    display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 8px;
-    background: transparent; border: 1px solid transparent; color: var(--muted); font-size: 0.76rem; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 6px 6px 0 0;
+    background: transparent; border: 1px solid transparent; border-bottom: none; color: #9ca3af; font-size: 0.76rem; font-weight: 600; cursor: pointer; white-space: nowrap;
   }
-  .wt-tab.active { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }
-  .wt-macros {
-    display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: #0a0f1a;
-    border-bottom: 1px solid var(--border); overflow-x: auto;
+  .wt-tab.active { background: #0c0c0c; border-color: #2d2d30; color: #ffffff; }
+  .wt-win-btns { display: inline-flex; align-items: stretch; }
+  .wt-win-btn {
+    width: 42px; border: none; background: transparent; color: #d1d5db; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 0.82rem;
   }
+  .wt-win-btn:hover { background: rgba(255,255,255,0.1); }
+  .wt-win-btn.close:hover { background: #e81123; color: #fff; }
+  .wt-toolbar {
+    display: flex; align-items: center; gap: 6px; padding: 5px 10px; background: #18181b;
+    border-bottom: 1px solid #27272a; overflow-x: auto; flex-wrap: wrap;
+  }
+  .wt-xterm-host {
+    position: relative; width: 100%; height: 470px; background: #0c0c0c; padding: 6px 8px; overflow-y: hidden; overflow-x: hidden;
+  }
+  .wt-xterm-host.wide-scroll { overflow-x: auto; }
+  .wt-window.maximized .wt-xterm-host { flex: 1; height: auto; min-height: 320px; }
+  .wt-xterm-pane { width: 100%; height: 100%; display: none; }
+  .wt-xterm-host.wide-scroll .wt-xterm-pane { min-width: 960px; }
+  .wt-xterm-pane.active { display: block; }
+  .wt-xterm-host .xterm-viewport {
+    overflow-y: scroll !important;
+    scrollbar-width: auto;
+    scrollbar-color: #52525b #141416;
+  }
+  .wt-xterm-host .xterm-viewport::-webkit-scrollbar,
+  .wt-xterm-host::-webkit-scrollbar { width: 10px; height: 10px; }
+  .wt-xterm-host .xterm-viewport::-webkit-scrollbar-track,
+  .wt-xterm-host::-webkit-scrollbar-track { background: #141416; }
+  .wt-xterm-host .xterm-viewport::-webkit-scrollbar-thumb,
+  .wt-xterm-host::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 5px; border: 2px solid #141416; }
+  .wt-xterm-host .xterm-viewport::-webkit-scrollbar-thumb:hover,
+  .wt-xterm-host::-webkit-scrollbar-thumb:hover { background: #71717a; }
+  .wt-keybar {
+    display: flex; align-items: center; gap: 5px; padding: 6px 10px;
+    background: #141416; border-top: 1px solid #27272a; overflow-x: auto; flex-wrap: wrap;
+  }
+  .wt-keybar .btn.sm { font-family: var(--font-mono); font-size: 0.72rem; padding: 4px 8px; background: #222226; border-color: #323238; color: #e4e4e7; }
+  .wt-keybar .btn.sm:hover { background: #2e2e34; border-color: var(--accent); }
+  .wt-fallback-wrap { display: none; flex-direction: column; height: 100%; }
+  .wt-fallback-wrap.active { display: flex; }
   .wt-canvas {
-    padding: 12px 14px; min-height: 360px; max-height: 520px; overflow-y: auto;
-    font-family: var(--font-mono); font-size: 0.82rem; line-height: 1.5; color: #e2e8f0;
-    white-space: pre-wrap; word-break: break-word;
+    flex: 1; padding: 10px 12px; overflow-y: auto;
+    font-family: "Cascadia Mono", Consolas, var(--font-mono); font-size: 0.82rem; line-height: 1.45; color: #cccccc;
+    white-space: pre-wrap; word-break: break-word; background: #0c0c0c;
   }
-  .wt-window.maximized .wt-canvas { flex: 1; max-height: none; }
-  .wt-canvas.nowrap { white-space: pre; overflow-x: auto; }
   .wt-prompt-bar {
-    display: flex; align-items: center; gap: 8px; padding: 9px 12px;
-    background: #0b111e; border-top: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+    background: #0c0c0c; border-top: 1px solid #27272a;
   }
-  .wt-prompt-lbl { font-family: var(--font-mono); font-size: 0.78rem; color: var(--accent); white-space: nowrap; }
+  .wt-prompt-lbl { font-family: "Cascadia Mono", Consolas, var(--font-mono); font-size: 0.78rem; color: #cccccc; white-space: nowrap; }
   .wt-input {
-    flex: 1; background: transparent; border: none; outline: none; color: #f8fafc;
-    font-family: var(--font-mono); font-size: 0.84rem;
+    flex: 1; background: transparent; border: none; outline: none; color: #ffffff;
+    font-family: "Cascadia Mono", Consolas, var(--font-mono); font-size: 0.84rem;
   }
   .a-b { font-weight: 700; } .a-d { opacity: 0.65; } .a-i { font-style: italic; } .a-u { text-decoration: underline; }
   .a-30 { color: #64748b; } .a-31 { color: #f87171; } .a-32 { color: #34d399; } .a-33 { color: #fbbf24; }
@@ -652,81 +689,71 @@ export function renderLiveViewHtml(opts: {
         <div id="activeFocusList" class="task-list"></div>
       </section>
 
-      <!-- VIEW 2: TERMINAL (Windows Terminal-style CLI) -->
+      <!-- VIEW 2: 100% WINDOWS CMD / INTERACTIVE PTY TERMINAL -->
       <section class="view" id="view-terminal">
         <div class="wt-window" id="wtWindow">
           <div class="wt-titlebar">
+            <div style="display:inline-flex;align-items:center;gap:6px;padding-right:6px;color:#cccccc;font-size:0.76rem;font-weight:700;">
+              <span data-ico="terminal"></span>
+              <span>Command Prompt</span>
+            </div>
             <div class="wt-tabs" id="termTabs"></div>
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:5px;">
               <span class="kbd" id="termDevLabel">offline</span>
-              <button class="btn sm" id="newTermTabBtn"><span data-ico="plus"></span> Tab</button>
-              <button class="btn sm" id="termBgModeBtn" title="Run commands as persistent background server (shell_bg)"><span data-ico="server"></span> Server Mode: OFF</button>
-              <button class="btn sm" id="termBroadcastBtn" title="Broadcast command to all online devices"><span data-ico="wifi"></span> All: OFF</button>
-              <button class="btn sm" id="termWrapBtn">Wrap</button>
-              <button class="btn sm" id="termFontDownBtn">A-</button>
-              <button class="btn sm" id="termFontUpBtn">A+</button>
-              <button class="btn sm" id="termCopyBtn"><span data-ico="copy"></span> Copy</button>
-              <button class="btn sm" id="termExportBtn"><span data-ico="save"></span> .log</button>
-              <button class="btn sm" id="termResetCwdBtn">Reset CWD</button>
-              <button class="btn sm" id="termClearBtn"><span data-ico="trash"></span> Clear</button>
-              <button class="btn sm" id="termMaxBtn"><span data-ico="maximize"></span> Max</button>
+              <button class="btn sm" id="newTermTabBtn" title="New CMD Tab"><span data-ico="plus"></span></button>
+              <div class="wt-win-btns">
+                <button class="wt-win-btn" id="termReconnectBtn" title="Reconnect PTY Shell"><span data-ico="refresh"></span></button>
+                <button class="wt-win-btn" id="termMaxBtn" title="Maximize / Restore"><span data-ico="maximize"></span></button>
+                <button class="wt-win-btn close" id="termCloseActiveBtn" title="Close Active Tab"><span data-ico="x"></span></button>
+              </div>
             </div>
           </div>
-          <div class="wt-macros" id="termMacros">
-            <span style="font-size:0.7rem;color:var(--muted);font-weight:700;">MACROS:</span>
-            <button class="btn sm" data-macro="uname -a && uptime">Sys</button>
-            <button class="btn sm" data-macro="df -h">Disk</button>
-            <button class="btn sm" data-macro="free -h">RAM</button>
-            <button class="btn sm" data-macro="ps aux | head -n 20">Procs</button>
-            <button class="btn sm" data-macro="ip a">IP</button>
-            <button class="btn sm" data-macro="ls -la ~/downloads">Downloads</button>
-            <button class="btn sm" data-macro="aria2c --version | head -n 3">Aria2</button>
-            <button class="btn sm" data-macro="whoami && pwd">WhoAmI</button>
-            <input class="input" id="termFindInput" placeholder="Find in output..." style="margin-left:auto;padding:4px 8px;width:150px;font-size:0.74rem;" />
+          <div class="wt-toolbar">
+            <span class="badge active" id="ptyStatusBadge">PTY READY</span>
+            <button class="btn sm" id="termWideBtn" title="Enable wide horizontal scrollbar for long commands &amp; nano">Wide Scroll: OFF</button>
+            <button class="btn sm" id="termFontDownBtn">A-</button>
+            <button class="btn sm" id="termFontUpBtn">A+</button>
+            <button class="btn sm" id="termCopyBtn"><span data-ico="copy"></span> Copy</button>
+            <button class="btn sm" id="termPasteBtn"><span data-ico="fileText"></span> Paste</button>
+            <button class="btn sm" id="termExportBtn"><span data-ico="save"></span> .log</button>
+            <button class="btn sm" id="termClearBtn"><span data-ico="trash"></span> Clear</button>
+            <span class="mono" style="margin-left:auto;font-size:0.71rem;color:var(--muted);" id="ptySizeLbl">100x30</span>
           </div>
-          <div class="wt-canvas" id="termCanvas">Remote Termux Shell ready. Type a command, append &amp; for background server, or click a macro.</div>
-          <div id="rerunBgBar" style="display:none;padding:7px 12px;background:rgba(56,189,248,0.08);border-top:1px solid var(--border);align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span style="font-size:0.76rem;color:var(--text-2);" id="rerunBgHint">Command exited with no output or timed out.</span>
-            <button class="btn sm primary" id="rerunBgBtn"><span data-ico="server"></span> Launch as Background Server</button>
-          </div>
-          <div class="wt-prompt-bar">
-            <span class="wt-prompt-lbl" id="termPromptLbl">termux@device:~$</span>
-            <input class="wt-input" id="termInput" placeholder="Enter command (Tab=complete, Up/Down=history, end with &amp; for server)..." autocomplete="off" />
-            <select class="select" id="termTimeoutSelect" style="padding:4px 8px;font-size:0.74rem;">
-              <option value="30">30s</option>
-              <option value="60" selected>60s</option>
-              <option value="180">180s</option>
-            </select>
-            <button class="btn sm primary" id="runShellBtn"><span data-ico="play"></span> Run</button>
-            <button class="btn sm" id="runShellBgBtn" title="Run in background server (shell_bg)"><span data-ico="server"></span> BG Server</button>
-          </div>
-        </div>
-
-        <!-- Live Server Console (auto-tails active shell_bg job) -->
-        <div class="server-console" id="serverConsoleCard" style="display:none;">
-          <div class="server-console-head">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span class="badge active" id="scStatusBadge">RUNNING</span>
-              <span class="mono" style="font-size:0.78rem;font-weight:700;" id="scTitle">Server Job</span>
-              <span class="mono" style="font-size:0.72rem;color:var(--muted);" id="scMeta"></span>
-            </div>
-            <div style="display:flex;gap:6px;">
-              <button class="btn sm" id="scRefreshBtn"><span data-ico="refresh"></span> Tail</button>
-              <button class="btn sm danger" id="scStopBtn"><span data-ico="stop"></span> Stop Server</button>
-              <button class="btn sm" id="scCloseBtn"><span data-ico="x"></span></button>
+          <div class="wt-xterm-host" id="wtXtermHost">
+            <div class="wt-fallback-wrap" id="wtFallbackWrap">
+              <div class="wt-canvas" id="termCanvas">Windows CMD / Termux Shell ready.</div>
+              <div class="wt-prompt-bar">
+                <span class="wt-prompt-lbl" id="termPromptLbl">C:\Termux&gt;</span>
+                <input class="wt-input" id="termInput" placeholder="Enter command..." autocomplete="off" />
+                <button class="btn sm primary" id="runShellBtn"><span data-ico="play"></span> Run</button>
+              </div>
             </div>
           </div>
-          <div class="server-console-out" id="serverConsoleOut">Waiting for server output...</div>
-        </div>
-
-        <div class="card" style="margin-top:14px;">
-          <div class="card-head">
-            <div class="card-title"><span data-ico="server"></span> Background Shell Jobs (shell_bg)</div>
-            <div style="display:flex;gap:6px;">
-              <button class="btn sm" id="refreshJobsBtn"><span data-ico="refresh"></span> Refresh Jobs</button>
-            </div>
+          <div class="wt-prompt-bar" id="wtFastBar" style="background:#111114;border-top:1px solid #27272a;">
+            <span class="wt-prompt-lbl" id="wtFastPromptLbl">C:\Termux&gt;</span>
+            <input class="wt-input" id="wtFastInput" placeholder="Type command here (0ms instant, Enter to run)..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+            <button class="btn sm primary" id="wtFastSendBtn"><span data-ico="play"></span> Send</button>
           </div>
-          <div id="shellJobsList" class="out-box" style="max-height:220px;">Click Refresh Jobs to load background tasks.</div>
+          <div class="wt-keybar" id="wtKeybar">
+            <button class="btn sm" data-pty-key="ctrl-c" title="Interrupt / Stop server (Ctrl+C)">Ctrl+C</button>
+            <button class="btn sm" data-pty-key="ctrl-o" title="Nano Write Out (Ctrl+O)">Ctrl+O</button>
+            <button class="btn sm" data-pty-key="ctrl-x" title="Nano Exit (Ctrl+X)">Ctrl+X</button>
+            <button class="btn sm" data-pty-key="ctrl-z" title="Suspend (Ctrl+Z)">Ctrl+Z</button>
+            <button class="btn sm" data-pty-key="ctrl-d" title="EOF / Exit (Ctrl+D)">Ctrl+D</button>
+            <button class="btn sm" data-pty-key="tab">Tab</button>
+            <button class="btn sm" data-pty-key="esc">Esc</button>
+            <button class="btn sm" data-pty-key="up">Up</button>
+            <button class="btn sm" data-pty-key="down">Down</button>
+            <button class="btn sm" data-pty-key="left">Left</button>
+            <button class="btn sm" data-pty-key="right">Right</button>
+            <button class="btn sm" data-pty-key="pgup">PgUp</button>
+            <button class="btn sm" data-pty-key="pgdn">PgDn</button>
+            <button class="btn sm" data-pty-scroll="top">Top</button>
+            <button class="btn sm" data-pty-scroll="bot">Bottom</button>
+            <button class="btn sm" data-pty-cmd="nano ">nano</button>
+            <button class="btn sm" data-pty-cmd="htop&#13;">htop</button>
+            <button class="btn sm" data-pty-cmd="ls -la&#13;">dir / ls</button>
+          </div>
         </div>
       </section>
 
@@ -1257,7 +1284,8 @@ function switchView(view) {
   if (view === "files" && !filesLoadedOnce) { filesLoadedOnce = true; loadFiles(0); }
   if (view === "device") { loadDeviceHealth(); }
   if (view === "automation") { loadSchedules(); loadHubAudit(); }
-  if (view === "terminal") { setTimeout(focusTermInput, 40); }
+  if (view === "terminal") { setTimeout(() => { ensureActivePtySession(); fitActiveTerminal(); focusTermInput(); }, 40); }
+  else { render(false); }
 }
 ["sideNav", "tabletNav", "bottomNav"].forEach(id => {
   const el = document.getElementById(id);
@@ -1427,6 +1455,8 @@ function render(pushSpark = false) {
   }
   const bAf = document.getElementById("badgeActiveOnly"); if (bAf) bAf.textContent = String(activeOnlyTasks.length);
   const bAfBtn = document.getElementById("activeFocusBtnCount"); if (bAfBtn) bAfBtn.textContent = String(activeOnlyTasks.length);
+
+  if (activeView === "terminal") return;
 
   drawSpark();
   renderTasks();
@@ -1849,6 +1879,20 @@ function ansiToHtml(raw) {
   return out + "</span>".repeat(openSpans);
 }
 
+function b64EncodeUtf8(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function b64DecodeBytes(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
 function renderTermTabs() {
   const el = document.getElementById("termTabs");
   if (!el) return;
@@ -1867,174 +1911,325 @@ function getActiveTerm() { return termTabs.find(t => t.id === activeTermId) || t
 function updateTermPromptUi() {
   const tab = getActiveTerm();
   const lbl = document.getElementById("termPromptLbl");
-  if (lbl && tab) lbl.textContent = "termux@" + (targetDevice() || "offline") + ":" + (tab.cwd || "~") + "$";
+  if (lbl && tab) lbl.textContent = "C:\\\\Termux\\\\" + (targetDevice() || "offline") + ">";
+}
+
+function setPtyBadge(text, cls = "active") {
+  const b = document.getElementById("ptyStatusBadge");
+  if (b) { b.textContent = text; b.className = "badge " + cls; }
+}
+
+function sendPtyData(tab, data) {
+  if (!tab || !tab.ptySessionId || !tab.ptyDeviceId) return;
+  const b64 = b64EncodeUtf8(data);
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify({ type: "pty_input", device_id: tab.ptyDeviceId, session_id: tab.ptySessionId, data_b64: b64 }));
+  } else {
+    apiAction({ action: "exec_tool", device_id: tab.ptyDeviceId, tool: "pty_input", args: { session_id: tab.ptySessionId, data_b64: b64 } }).catch(() => {});
+  }
+}
+
+function sendPtyResize(tab, cols, rows) {
+  const lbl = document.getElementById("ptySizeLbl");
+  if (lbl) lbl.textContent = cols + "x" + rows;
+  if (!tab || !tab.ptySessionId || !tab.ptyDeviceId) return;
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify({ type: "pty_resize", device_id: tab.ptyDeviceId, session_id: tab.ptySessionId, cols, rows }));
+  } else {
+    apiAction({ action: "exec_tool", device_id: tab.ptyDeviceId, tool: "pty_resize", args: { session_id: tab.ptySessionId, cols, rows } }).catch(() => {});
+  }
+}
+
+let wideScrollMode = false;
+
+function initTabTerminal(tab) {
+  const host = document.getElementById("wtXtermHost");
+  const fb = document.getElementById("wtFallbackWrap");
+  if (!host) return;
+  if (typeof window.Terminal !== "function") {
+    if (fb) fb.classList.add("active");
+    return;
+  }
+  if (fb) fb.classList.remove("active");
+  if (tab.term) return;
+
+  const pane = document.createElement("div");
+  pane.className = "wt-xterm-pane" + (tab.id === activeTermId ? " active" : "");
+  pane.id = "wtPane-" + tab.id;
+  host.appendChild(pane);
+
+  const term = new window.Terminal({
+    cursorBlink: true,
+    cursorStyle: "bar",
+    fontFamily: '"Cascadia Mono", Consolas, "JetBrains Mono", monospace',
+    fontSize: termFontSize,
+    scrollback: 5000,
+    theme: {
+      background: "#0c0c0c",
+      foreground: "#cccccc",
+      cursor: "#ffffff",
+      selectionBackground: "rgba(56, 189, 248, 0.35)",
+      black: "#0c0c0c", red: "#c50f1f", green: "#13a10e", yellow: "#c19c00",
+      blue: "#0037da", magenta: "#881798", cyan: "#3a96dd", white: "#cccccc",
+      brightBlack: "#767676", brightRed: "#e74856", brightGreen: "#16c60c", brightYellow: "#f9f1a5",
+      brightBlue: "#3b78ff", brightMagenta: "#b4009e", brightCyan: "#61d6d6", brightWhite: "#f2f2f2",
+    },
+  });
+  let fitAddon = null;
+  if (window.FitAddon && typeof window.FitAddon.FitAddon === "function") {
+    fitAddon = new window.FitAddon.FitAddon();
+    term.loadAddon(fitAddon);
+  }
+  term.open(pane);
+  const helperTa = pane.querySelector(".xterm-helper-textarea");
+  if (helperTa) {
+    helperTa.setAttribute("autocomplete", "off");
+    helperTa.setAttribute("autocorrect", "off");
+    helperTa.setAttribute("autocapitalize", "off");
+    helperTa.setAttribute("spellcheck", "false");
+    helperTa.setAttribute("data-gramm", "false");
+  }
+  if (fitAddon) { try { fitAddon.fit(); } catch {} }
+
+  term.writeln("Microsoft Windows / Termux PTY [Version 10.0.22631]");
+  term.writeln("(c) Remote Download Manager Interactive Terminal. nano, vim, htop & servers supported.");
+  term.writeln("");
+
+  term.onData((data) => {
+    if (!tab.ptyConnected) {
+      if (data === "\\r") openPtyForTab(tab);
+      return;
+    }
+    sendPtyData(tab, data);
+  });
+
+  tab.pane = pane;
+  tab.term = term;
+  tab.fitAddon = fitAddon;
+}
+
+function fitActiveTerminal() {
+  const tab = getActiveTerm();
+  if (!tab) return;
+  termTabs.forEach(t => { if (t.pane) t.pane.classList.toggle("active", t.id === tab.id); });
+  if (tab.term && tab.fitAddon) {
+    try {
+      tab.fitAddon.fit();
+      sendPtyResize(tab, tab.term.cols, tab.term.rows);
+    } catch {}
+  }
+}
+
+async function openPtyForTab(tab) {
+  if (!tab) return;
+  initTabTerminal(tab);
+  const dev = targetDevice();
+  if (!dev) {
+    setPtyBadge("OFFLINE", "error");
+    if (tab.term) tab.term.writeln("\\x1b[31mNo online device selected.\\x1b[0m");
+    return;
+  }
+  if (tab.ptyOpening) return;
+  tab.ptyOpening = true;
+  tab.ptyDeviceId = dev;
+  tab.ptySessionId = "pty-" + tab.id + "-" + Date.now().toString(36);
+  setPtyBadge("CONNECTING...", "waiting");
+  const cols = tab.term ? tab.term.cols : 100;
+  const rows = tab.term ? tab.term.rows : 30;
+  try {
+    const res = await apiAction({
+      action: "exec_tool",
+      device_id: dev,
+      tool: "pty_open",
+      args: { session_id: tab.ptySessionId, cwd: tab.cwd || "~", cols, rows },
+    });
+    const d = res.data || res;
+    if (!d.ok) throw new Error(d.error || "Failed to open PTY");
+    tab.ptyConnected = true;
+    tab.title = dev + " · CMD";
+    renderTermTabs();
+    setPtyBadge("PTY LIVE · PID " + (d.pid || "?"), "active");
+    fitActiveTerminal();
+    focusTermInput();
+  } catch (err) {
+    tab.ptyConnected = false;
+    setPtyBadge("PTY ERROR", "error");
+    if (tab.term) tab.term.writeln("\\x1b[31mFailed to open PTY on " + dev + ": " + err.message + "\\x1b[0m");
+  } finally {
+    tab.ptyOpening = false;
+  }
+}
+
+function ensureActivePtySession() {
+  const tab = getActiveTerm();
+  if (!tab) return;
+  initTabTerminal(tab);
+  if (typeof window.Terminal === "function" && !tab.ptyConnected && !tab.ptyOpening && targetDevice()) {
+    openPtyForTab(tab);
+  }
+}
+
+function closePtyForTab(tab) {
+  if (tab && tab.ptySessionId && tab.ptyDeviceId) {
+    apiAction({ action: "exec_tool", device_id: tab.ptyDeviceId, tool: "pty_close", args: { session_id: tab.ptySessionId } }).catch(() => {});
+  }
+  if (tab && tab.term) { try { tab.term.dispose(); } catch {} }
+  if (tab && tab.pane) { tab.pane.remove(); }
 }
 
 function renderTermCanvas() {
   const canvas = document.getElementById("termCanvas");
   const tab = getActiveTerm();
   if (!canvas || !tab) return;
-  const q = (document.getElementById("termFindInput")?.value || "").trim().toLowerCase();
-  const lines = q ? tab.lines.filter(l => l.toLowerCase().includes(q)) : tab.lines;
   canvas.style.fontSize = termFontSize + "px";
-  canvas.classList.toggle("nowrap", !termWrap);
-  canvas.innerHTML = lines.map(l => ansiToHtml(l)).join("<br>");
+  canvas.innerHTML = (tab.lines || []).map(l => ansiToHtml(l)).join("<br>");
   canvas.scrollTop = canvas.scrollHeight;
 }
 
 function createTermTab() {
   const id = nextTermId++;
-  termTabs.push({ id, title: "Termux " + id, cwd: "~", lines: ["Session #" + id + " opened."], history: [], histIdx: -1 });
+  const tab = { id, title: "CMD " + id, cwd: "~", lines: ["Session #" + id + " opened."], history: [], histIdx: -1, ptyConnected: false };
+  termTabs.push(tab);
   activeTermId = id;
   renderTermTabs();
-  renderTermCanvas();
   updateTermPromptUi();
+  if (typeof window.Terminal === "function") {
+    openPtyForTab(tab);
+  } else {
+    renderTermCanvas();
+  }
   focusTermInput();
 }
 
-function focusTermInput() { document.getElementById("termInput")?.focus(); }
-
-function getAutocompleteMatch(val) {
-  if (!val) return "";
-  return KNOWN_CMDS.find(c => c.startsWith(val) && c !== val) || "";
+function focusTermInput() {
+  const fast = document.getElementById("wtFastInput");
+  const tab = getActiveTerm();
+  const isAlt = tab && tab.term && tab.term.buffer && tab.term.buffer.active && tab.term.buffer.active.type === "alternate";
+  if (isAlt && tab && tab.term) { tab.term.focus(); return; }
+  if (fast) { fast.focus(); return; }
+  if (tab && tab.term) tab.term.focus();
+  else document.getElementById("termInput")?.focus();
 }
 
-function stopServerConsolePoll() {
-  if (scTimer) { clearInterval(scTimer); scTimer = null; }
-}
-
-async function pollServerConsole() {
-  if (!scJob || !scJob.job_id || !scJob.device_id) return;
-  try {
-    const res = await apiAction({ action: "exec_tool", device_id: scJob.device_id, tool: "shell_bg_logs", args: { job_id: scJob.job_id } });
-    const job = (res.data && res.data.job) || res.job || res.data || res;
-    if (!job) return;
-    const badge = document.getElementById("scStatusBadge");
-    const meta = document.getElementById("scMeta");
-    const out = document.getElementById("serverConsoleOut");
-    if (badge) {
-      badge.textContent = job.running ? "RUNNING" : ("EXITED (" + (job.returncode ?? 0) + ")");
-      badge.className = "badge " + (job.running ? "active" : ((job.returncode ?? 0) === 0 ? "complete" : "error"));
-    }
-    if (meta) meta.textContent = "PID " + (job.pid || "?") + " · " + (job.cwd || "~") + " · " + scJob.device_id;
-    if (out) {
-      const txt = job.output || "(no output yet — server running in background)";
-      if (out.textContent !== txt) {
-        out.textContent = txt;
-        out.scrollTop = out.scrollHeight;
-      }
-    }
-    if (!job.running) stopServerConsolePoll();
-  } catch (e) {
-    // ignore transient poll errors
-  }
-}
-
-function openServerConsole(devId, jobInfo) {
-  scJob = { device_id: devId, job_id: jobInfo.job_id, command: jobInfo.command };
-  const card = document.getElementById("serverConsoleCard");
-  const title = document.getElementById("scTitle");
-  const meta = document.getElementById("scMeta");
-  const out = document.getElementById("serverConsoleOut");
-  if (card) card.style.display = "block";
-  if (title) title.textContent = (jobInfo.command || "Server Job").slice(0, 72);
-  if (meta) meta.textContent = "PID " + (jobInfo.pid || "?") + " · " + (jobInfo.cwd || "~") + " · " + devId;
-  if (out) out.textContent = "Streaming live output for job " + jobInfo.job_id + "...";
-  stopServerConsolePoll();
-  pollServerConsole();
-  scTimer = setInterval(() => { if (!document.hidden) pollServerConsole(); }, 1500);
-}
-
-async function runShellCommand(cmdOverride, isBg = false) {
+async function runShellCommand(cmdOverride) {
   const input = document.getElementById("termInput");
-  let cmd = (cmdOverride ?? (input ? input.value : "")).trim();
+  const cmd = (cmdOverride ?? (input ? input.value : "")).trim();
   if (!cmd) return;
   if (!cmdOverride && input) input.value = "";
-
-  let runAsBg = Boolean(isBg || termBgMode);
-  if (/^bg\s+/i.test(cmd)) { runAsBg = true; cmd = cmd.replace(/^bg\s+/i, "").trim(); }
-  else if (/\s+&$/.test(cmd) && !/\s+&&$/.test(cmd)) { runAsBg = true; cmd = cmd.replace(/\s+&$/, "").trim(); }
-
-  const rerunBar = document.getElementById("rerunBgBar");
-  if (rerunBar) rerunBar.style.display = "none";
-
   const tab = getActiveTerm();
+  if (tab && tab.term && tab.ptyConnected) {
+    sendPtyData(tab, cmd + "\\r");
+    return;
+  }
   tab.history.unshift(cmd);
-  if (tab.history.length > 60) tab.history.pop();
   tab.histIdx = -1;
-  tab.lines.push("\\x1b[1;36m" + (tab.cwd || "~") + " $ " + cmd + (runAsBg ? " [BG]" : "") + "\\x1b[0m");
+  tab.lines.push("\\x1b[1;36m" + (tab.cwd || "~") + " $ " + cmd + "\\x1b[0m");
   renderTermCanvas();
-
-  if (cmd.startsWith("cd ")) {
-    const next = cmd.slice(3).trim();
-    tab.cwd = next === "~" || next.startsWith("/") ? next : ((tab.cwd || "~") + "/" + next).replace(/\\/+/g, "/");
-    updateTermPromptUi();
-    tab.lines.push("cwd -> " + tab.cwd);
-    renderTermCanvas();
-    return;
-  }
-
-  const targets = termBroadcast
-    ? (state.devices || []).filter(d => d.online).map(d => d.device_id)
-    : [targetDevice()].filter(Boolean);
-  if (targets.length === 0) {
-    tab.lines.push("\\x1b[31mNo online device selected.\\x1b[0m");
-    renderTermCanvas();
-    return;
-  }
-
-  lastFgCmd = cmd;
-  const timeout = Number(document.getElementById("termTimeoutSelect")?.value || 60);
-  for (const dev of targets) {
-    try {
-      if (runAsBg) {
-        const res = await apiAction({ action: "exec_tool", device_id: dev, tool: "shell_bg", args: { command: cmd, cwd: tab.cwd || "~" } });
-        const jobInfo = res.data || res;
-        tab.lines.push("[" + dev + "] Background Server started (job_id=" + (jobInfo.job_id || "?") + ", pid=" + (jobInfo.pid || "?") + ")");
-        if (jobInfo.job_id) openServerConsole(dev, jobInfo);
-      } else {
-        const res = await apiAction({ action: "shell_exec", device_id: dev, command: cmd, cwd: tab.cwd || "~", timeout });
-        const d = res.data || res;
-        if (d.cwd) { tab.cwd = d.cwd; updateTermPromptUi(); }
-        if (d.stdout) tab.lines.push("[" + dev + "]\\n" + d.stdout);
-        if (d.stderr) tab.lines.push("\\x1b[31m[" + dev + " stderr] " + d.stderr + "\\x1b[0m");
-        const rc = d.returncode ?? d.exit_code ?? 0;
-        if (!d.stdout && !d.stderr) {
-          tab.lines.push("[" + dev + "] (completed exit " + rc + (d.duration_ms != null ? " in " + d.duration_ms + "ms" : "") + " — no stdout/stderr)");
-          if (rerunBar) {
-            rerunBar.style.display = "flex";
-            const hint = document.getElementById("rerunBgHint");
-            if (hint) hint.textContent = d.timed_out ? "Command timed out in foreground — launch as persistent Background Server?" : "No foreground output (exit " + rc + "). Need it running as a Background Server?";
-          }
-        } else if (d.timed_out && rerunBar) {
-          rerunBar.style.display = "flex";
-          const hint = document.getElementById("rerunBgHint");
-          if (hint) hint.textContent = "Command timed out in foreground — launch as persistent Background Server?";
-        }
-      }
-    } catch (err) {
-      tab.lines.push("\\x1b[31m[" + dev + "] Error: " + err.message + "\\x1b[0m");
-    }
-  }
+  const dev = targetDevice();
+  if (!dev) { tab.lines.push("\\x1b[31mNo online device.\\x1b[0m"); renderTermCanvas(); return; }
+  try {
+    const res = await apiAction({ action: "shell_exec", device_id: dev, command: cmd, cwd: tab.cwd || "~", timeout: 60 });
+    const d = res.data || res;
+    if (d.cwd) tab.cwd = d.cwd;
+    if (d.stdout) tab.lines.push(d.stdout);
+    if (d.stderr) tab.lines.push("\\x1b[31m" + d.stderr + "\\x1b[0m");
+  } catch (err) { tab.lines.push("\\x1b[31mError: " + err.message + "\\x1b[0m"); }
   renderTermCanvas();
 }
 
 renderTermTabs();
-renderTermCanvas();
+initTabTerminal(getActiveTerm());
 
 document.getElementById("termTabs")?.addEventListener("click", (e) => {
   const close = e.target.closest("[data-term-close]");
   if (close) {
     const id = Number(close.dataset.termClose);
+    const victim = termTabs.find(t => t.id === id);
+    if (victim) closePtyForTab(victim);
     termTabs = termTabs.filter(t => t.id !== id);
     if (activeTermId === id) activeTermId = termTabs[0].id;
-    renderTermTabs(); renderTermCanvas(); updateTermPromptUi();
+    renderTermTabs(); fitActiveTerminal(); updateTermPromptUi();
     return;
   }
-  const tab = e.target.closest("[data-term-id]");
-  if (tab) {
-    activeTermId = Number(tab.dataset.termId);
-    renderTermTabs(); renderTermCanvas(); updateTermPromptUi();
+  const tabBtn = e.target.closest("[data-term-id]");
+  if (tabBtn) {
+    activeTermId = Number(tabBtn.dataset.termId);
+    renderTermTabs(); ensureActivePtySession(); fitActiveTerminal(); updateTermPromptUi(); focusTermInput();
+  }
+});
+
+document.getElementById("wtKeybar")?.addEventListener("click", (e) => {
+  const tab = getActiveTerm();
+  const kb = e.target.closest("[data-pty-key]");
+  if (kb) {
+    const map = {
+      "ctrl-c": "\\x03", "ctrl-o": "\\x0f", "ctrl-x": "\\x18", "ctrl-z": "\\x1a", "ctrl-d": "\\x04",
+      "tab": "\\t", "esc": "\\x1b", "up": "\\x1b[A", "down": "\\x1b[B", "left": "\\x1b[D", "right": "\\x1b[C",
+      "pgup": "\\x1b[5~", "pgdn": "\\x1b[6~",
+    };
+    const seq = map[kb.dataset.ptyKey];
+    if (seq && tab && tab.ptyConnected) {
+      tab.echoQueue = [];
+      tab.bsQueue = 0;
+      sendPtyData(tab, seq);
+      focusTermInput();
+    }
+    return;
+  }
+  const sb = e.target.closest("[data-pty-scroll]");
+  if (sb && tab && tab.term) {
+    if (sb.dataset.ptyScroll === "top") tab.term.scrollToTop();
+    else tab.term.scrollToBottom();
+    focusTermInput();
+    return;
+  }
+  const cb = e.target.closest("[data-pty-cmd]");
+  if (cb && tab && tab.ptyConnected) {
+    sendPtyData(tab, cb.dataset.ptyCmd);
+    focusTermInput();
+  }
+});
+
+if (typeof ResizeObserver !== "undefined") {
+  const hostEl = document.getElementById("wtXtermHost");
+  if (hostEl) new ResizeObserver(() => { if (activeView === "terminal") fitActiveTerminal(); }).observe(hostEl);
+}
+
+function sendFastInput() {
+  const inp = document.getElementById("wtFastInput");
+  if (!inp) return;
+  const cmd = inp.value;
+  inp.value = "";
+  const tab = getActiveTerm();
+  if (!tab) return;
+  if (cmd.trim()) {
+    tab.history = tab.history || [];
+    tab.history.unshift(cmd);
+    if (tab.history.length > 60) tab.history.pop();
+    tab.histIdx = -1;
+  }
+  if (tab.term && tab.ptyConnected) {
+    tab.echoQueue = [];
+    tab.bsQueue = 0;
+    sendPtyData(tab, cmd + "\\r");
+  } else {
+    runShellCommand(cmd);
+  }
+}
+document.getElementById("wtFastSendBtn")?.addEventListener("click", sendFastInput);
+document.getElementById("wtFastInput")?.addEventListener("keydown", (e) => {
+  const tab = getActiveTerm();
+  if (e.key === "Enter") { e.preventDefault(); sendFastInput(); }
+  else if (e.ctrlKey && e.key.toLowerCase() === "c" && e.target.selectionStart === e.target.selectionEnd) {
+    if (tab && tab.term && tab.ptyConnected) { e.preventDefault(); sendPtyData(tab, "\\x03"); }
+  }
+  else if (e.key === "ArrowUp" && tab && tab.history) {
+    e.preventDefault();
+    if (tab.histIdx + 1 < tab.history.length) { tab.histIdx++; e.target.value = tab.history[tab.histIdx]; }
+  } else if (e.key === "ArrowDown" && tab && tab.history) {
+    e.preventDefault();
+    if (tab.histIdx > 0) { tab.histIdx--; e.target.value = tab.history[tab.histIdx]; }
+    else { tab.histIdx = -1; e.target.value = ""; }
   }
 });
 
@@ -2048,16 +2243,7 @@ document.getElementById("termInput")?.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (tab.histIdx > 0) { tab.histIdx--; e.target.value = tab.history[tab.histIdx]; }
     else { tab.histIdx = -1; e.target.value = ""; }
-  } else if (e.key === "Tab") {
-    e.preventDefault();
-    const m = getAutocompleteMatch(e.target.value);
-    if (m) e.target.value = m;
   }
-});
-
-document.getElementById("termMacros")?.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-macro]");
-  if (b) runShellCommand(b.dataset.macro);
 });
 
 /* =========================================================
@@ -2459,50 +2645,75 @@ document.getElementById("batchStopBtn")?.addEventListener("click", async () => {
 });
 
 document.getElementById("newTermTabBtn")?.addEventListener("click", createTermTab);
-document.getElementById("runShellBtn")?.addEventListener("click", () => runShellCommand(null, false));
-document.getElementById("runShellBgBtn")?.addEventListener("click", () => runShellCommand(null, true));
-document.getElementById("termBgModeBtn")?.addEventListener("click", (e) => {
-  termBgMode = !termBgMode;
-  e.currentTarget.innerHTML = svgIcon("server", "ico-sm") + (termBgMode ? " Server Mode: ON" : " Server Mode: OFF");
-  e.currentTarget.classList.toggle("primary", termBgMode);
+document.getElementById("termEchoBtn")?.addEventListener("click", (e) => {
+  instantEcho = !instantEcho;
+  e.currentTarget.textContent = instantEcho ? "Echo: Instant" : "Echo: Raw";
+  e.currentTarget.classList.toggle("primary", instantEcho);
+  const t = getActiveTerm();
+  if (t) { t.echoQueue = []; t.bsQueue = 0; t.typedCount = 0; }
 });
-document.getElementById("rerunBgBtn")?.addEventListener("click", () => {
-  if (lastFgCmd) runShellCommand(lastFgCmd, true);
+document.getElementById("termWideBtn")?.addEventListener("click", (e) => {
+  wideScrollMode = !wideScrollMode;
+  e.currentTarget.textContent = wideScrollMode ? "Wide Scroll: ON" : "Wide Scroll: OFF";
+  e.currentTarget.classList.toggle("primary", wideScrollMode);
+  document.getElementById("wtXtermHost")?.classList.toggle("wide-scroll", wideScrollMode);
+  setTimeout(fitActiveTerminal, 30);
 });
-document.getElementById("scRefreshBtn")?.addEventListener("click", pollServerConsole);
-document.getElementById("scStopBtn")?.addEventListener("click", async () => {
-  if (!scJob) return;
-  try {
-    await apiAction({ action: "exec_tool", device_id: scJob.device_id, tool: "shell_bg_kill", args: { job_id: scJob.job_id } });
-    toast("Stopped server job " + scJob.job_id);
-    pollServerConsole();
-  } catch (err) { toast(err.message); }
+document.getElementById("runShellBtn")?.addEventListener("click", () => runShellCommand());
+document.getElementById("termReconnectBtn")?.addEventListener("click", () => openPtyForTab(getActiveTerm()));
+document.getElementById("termCloseActiveBtn")?.addEventListener("click", () => {
+  if (termTabs.length <= 1) { openPtyForTab(getActiveTerm()); return; }
+  const cur = getActiveTerm();
+  closePtyForTab(cur);
+  termTabs = termTabs.filter(t => t.id !== cur.id);
+  activeTermId = termTabs[0].id;
+  renderTermTabs(); fitActiveTerminal(); updateTermPromptUi();
 });
-document.getElementById("scCloseBtn")?.addEventListener("click", () => {
-  stopServerConsolePoll();
-  scJob = null;
-  const card = document.getElementById("serverConsoleCard");
-  if (card) card.style.display = "none";
+document.getElementById("termFontUpBtn")?.addEventListener("click", () => {
+  termFontSize = Math.min(22, termFontSize + 1);
+  const t = getActiveTerm();
+  if (t && t.term) { t.term.options.fontSize = termFontSize; fitActiveTerminal(); } else renderTermCanvas();
 });
-document.getElementById("termBroadcastBtn")?.addEventListener("click", (e) => { termBroadcast = !termBroadcast; e.currentTarget.innerHTML = svgIcon("wifi", "ico-sm") + (termBroadcast ? " All: ON" : " All: OFF"); });
-document.getElementById("termWrapBtn")?.addEventListener("click", () => { termWrap = !termWrap; renderTermCanvas(); });
-document.getElementById("termFontUpBtn")?.addEventListener("click", () => { termFontSize = Math.min(20, termFontSize + 1); renderTermCanvas(); });
-document.getElementById("termFontDownBtn")?.addEventListener("click", () => { termFontSize = Math.max(10, termFontSize - 1); renderTermCanvas(); });
-document.getElementById("termResetCwdBtn")?.addEventListener("click", async () => {
-  getActiveTerm().cwd = "~"; updateTermPromptUi();
-  try { await execTool("shell_reset", {}); toast("CWD reset"); } catch (e) { toast(e.message); }
+document.getElementById("termFontDownBtn")?.addEventListener("click", () => {
+  termFontSize = Math.max(10, termFontSize - 1);
+  const t = getActiveTerm();
+  if (t && t.term) { t.term.options.fontSize = termFontSize; fitActiveTerminal(); } else renderTermCanvas();
 });
-document.getElementById("termClearBtn")?.addEventListener("click", () => { getActiveTerm().lines = []; renderTermCanvas(); });
-document.getElementById("termCopyBtn")?.addEventListener("click", () => { navigator.clipboard?.writeText(getActiveTerm().lines.join("\\n")); toast("Output copied"); });
+document.getElementById("termClearBtn")?.addEventListener("click", () => {
+  const t = getActiveTerm();
+  if (t && t.term) t.term.clear();
+  else { t.lines = []; renderTermCanvas(); }
+});
+document.getElementById("termCopyBtn")?.addEventListener("click", () => {
+  const t = getActiveTerm();
+  const txt = t && t.term ? (t.term.getSelection() || "Select text in terminal first") : (t.lines || []).join("\\n");
+  navigator.clipboard?.writeText(txt);
+  toast("Copied");
+});
+document.getElementById("termPasteBtn")?.addEventListener("click", async () => {
+  const t = getActiveTerm();
+  let txt = "";
+  try { txt = await navigator.clipboard.readText(); } catch {}
+  if (!txt) txt = prompt("Paste text to send to terminal:") || "";
+  if (txt && t && t.ptyConnected) { sendPtyData(t, txt); focusTermInput(); }
+});
 document.getElementById("termExportBtn")?.addEventListener("click", () => {
-  const blob = new Blob([getActiveTerm().lines.join("\\n")], { type: "text/plain" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "termux-log.txt"; a.click();
+  const t = getActiveTerm();
+  let out = "";
+  if (t && t.term && t.term.buffer && t.term.buffer.active) {
+    const buf = t.term.buffer.active;
+    const arr = [];
+    for (let i = 0; i < buf.length; i++) arr.push(buf.getLine(i)?.translateToString(true) || "");
+    out = arr.join("\\n").trimEnd();
+  } else {
+    out = (t.lines || []).join("\\n");
+  }
+  const blob = new Blob([out], { type: "text/plain" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "cmd-session.log"; a.click();
 });
-document.getElementById("termMaxBtn")?.addEventListener("click", () => document.getElementById("wtWindow")?.classList.toggle("maximized"));
-document.getElementById("termFindInput")?.addEventListener("input", renderTermCanvas);
-document.getElementById("refreshJobsBtn")?.addEventListener("click", async () => {
-  const el = document.getElementById("shellJobsList");
-  try { const r = await execTool("shell_jobs", {}); el.textContent = JSON.stringify(r, null, 2); } catch (e) { el.textContent = e.message; }
+document.getElementById("termMaxBtn")?.addEventListener("click", () => {
+  document.getElementById("wtWindow")?.classList.toggle("maximized");
+  setTimeout(fitActiveTerminal, 40);
 });
 
 document.getElementById("filesRefreshBtn")?.addEventListener("click", () => loadFiles(currentFilePage));
@@ -2677,6 +2888,20 @@ function connectWs() {
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
+        if (msg.type === "pty_output" && msg.session_id && msg.data_b64) {
+          const tab = termTabs.find(t => t.ptySessionId === msg.session_id);
+          if (tab && tab.term) tab.term.write(b64DecodeBytes(msg.data_b64));
+          return;
+        }
+        if (msg.type === "pty_exit" && msg.session_id) {
+          const tab = termTabs.find(t => t.ptySessionId === msg.session_id);
+          if (tab) {
+            tab.ptyConnected = false;
+            if (tab.id === activeTermId) setPtyBadge("EXITED (" + (msg.exit_code ?? 0) + ")", "paused");
+            if (tab.term) tab.term.writeln("\\r\\n\\x1b[33m[Process exited with code " + (msg.exit_code ?? 0) + " — press Enter to reconnect]\\x1b[0m");
+          }
+          return;
+        }
         if (msg.devices && msg.snapshots) {
           state = msg;
           lastSyncTs = Date.now();
