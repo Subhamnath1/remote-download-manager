@@ -177,6 +177,19 @@ class LinkResolver:
 
         return ResolvedLink(url=validated, original_url=raw_url)
 
+    @staticmethod
+    def _build_cookie_header(client: httpx.AsyncClient, target_url: str) -> str:
+        """Build a Cookie header directly from the underlying CookieJar without triggering httpx CookieConflict."""
+        host = (urlparse(target_url).hostname or "").lower()
+        selected: dict[str, str] = {}
+        for c in client.cookies.jar:
+            dom = (c.domain or "").lstrip(".").lower()
+            if dom and host and host != dom and not host.endswith("." + dom):
+                continue
+            if c.name and c.value is not None:
+                selected[c.name] = c.value
+        return "; ".join(f"{k}={v}" for k, v in selected.items())
+
     async def _resolve_google_drive(self, file_id: str, original_url: str) -> ResolvedLink:
         """Resolve a Google Drive file ID into a direct download URL."""
         candidate_url = f"https://drive.google.com/uc?export=download&id={file_id}&confirm=t"
@@ -214,7 +227,7 @@ class LinkResolver:
                     filename = self._parse_content_disposition(
                         response.headers.get("content-disposition", "")
                     )
-                    cookie_header = "; ".join(f"{k}={v}" for k, v in client.cookies.items())
+                    cookie_header = self._build_cookie_header(client, str(response.url))
                     out_headers = {"Cookie": cookie_header, "User-Agent": headers["User-Agent"]} if cookie_header else {"User-Agent": headers["User-Agent"]}
 
                     if "text/html" not in content_type:
@@ -242,7 +255,7 @@ class LinkResolver:
                         confirm_name = self._parse_content_disposition(
                             confirm_resp.headers.get("content-disposition", "")
                         )
-                        cookie_header2 = "; ".join(f"{k}={v}" for k, v in client.cookies.items())
+                        cookie_header2 = self._build_cookie_header(client, str(confirm_resp.url))
                         out_headers2 = (
                             {"Cookie": cookie_header2, "User-Agent": headers["User-Agent"]}
                             if cookie_header2

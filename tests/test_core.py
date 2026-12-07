@@ -229,3 +229,14 @@ async def test_update_source_url_in_place_and_fallback(tmp_path: Path) -> None:
     assert res2.task.status == TaskStatus.ACTIVE
 
     await client.aclose()
+
+
+async def test_build_cookie_header_handles_duplicate_cookie_names() -> None:
+    cookies = httpx.Cookies()
+    cookies.set("COMPASS", "val_drive", domain=".google.com", path="/drive")
+    cookies.set("COMPASS", "val_uc", domain="drive.google.com", path="/uc")
+    cookies.set("SID", "sid_token", domain=".google.com", path="/")
+    async with httpx.AsyncClient(cookies=cookies) as client:
+        hdr = LinkResolver._build_cookie_header(client, "https://drive.google.com/uc?id=abc")
+    assert "SID=sid_token" in hdr
+    assert "COMPASS=" in hdr
