@@ -2656,9 +2656,9 @@ function updateQuickQueueDeviceUi() {
   if (!devObj || !devObj.online) {
     chip.innerHTML = '<span class="badge">No online device</span>';
   } else if (devObj.gdown_available) {
-    chip.innerHTML = '<span class="badge active" style="font-size:0.68rem;">gdown ready on ' + esc(devId) + '</span>';
+    chip.innerHTML = '<span class="badge active" style="font-size:0.68rem;">gdown ready on ' + esc(devId) + '</span> <button class="btn sm" data-open-drive-cookies="1" style="padding:2px 8px;font-size:0.68rem;">Drive Cookies</button>';
   } else {
-    chip.innerHTML = '<span class="badge error" style="font-size:0.68rem;">gdown missing</span> <button class="btn sm" id="installGdownBtn" data-dev="' + esc(devId) + '" style="padding:2px 8px;font-size:0.68rem;">Install gdown</button>';
+    chip.innerHTML = '<span class="badge error" style="font-size:0.68rem;">gdown missing</span> <button class="btn sm" id="installGdownBtn" data-dev="' + esc(devId) + '" style="padding:2px 8px;font-size:0.68rem;">Install gdown</button> <button class="btn sm" data-open-drive-cookies="1" style="padding:2px 8px;font-size:0.68rem;">Drive Cookies</button>';
   }
 }
 
@@ -2670,6 +2670,7 @@ document.getElementById("advQueueToggleBtn")?.addEventListener("click", () => {
 });
 
 document.getElementById("gdownStatusChip")?.addEventListener("click", async (e) => {
+  if (e.target.closest("[data-open-drive-cookies]")) { openDriveCookiesModal(); return; }
   const btn = e.target.closest("#installGdownBtn");
   if (!btn) return;
   const dev = btn.dataset.dev;

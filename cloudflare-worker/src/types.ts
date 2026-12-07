@@ -39,6 +39,7 @@ export interface DeviceMetricsDTO {
   num_waiting: number;
   num_stopped: number;
   git_commit?: string;
+  gdown_available?: boolean;
 }
 
 export type AgentInboundMessage =
@@ -142,6 +143,7 @@ export interface StoredDevice {
   download_speed: number;
   num_active: number;
   num_waiting: number;
+  gdown_available?: number;
 }
 
 export interface StoredTaskCard {

@@ -84,7 +84,8 @@ export class DeviceHub extends DurableObject<Env> {
         total_bytes INTEGER NOT NULL DEFAULT 0,
         download_speed INTEGER NOT NULL DEFAULT 0,
         num_active INTEGER NOT NULL DEFAULT 0,
-        num_waiting INTEGER NOT NULL DEFAULT 0
+        num_waiting INTEGER NOT NULL DEFAULT 0,
+        gdown_available INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS tasks (
         task_key TEXT PRIMARY KEY,
@@ -144,6 +145,13 @@ export class DeviceHub extends DurableObject<Env> {
         updated_at INTEGER NOT NULL
       );
     `);
+    try {
+      this.ctx.storage.sql.exec(
+        "ALTER TABLE devices ADD COLUMN gdown_available INTEGER NOT NULL DEFAULT 0",
+      );
+    } catch {
+      // Column already exists
+    }
     this.schemaReady = true;
   }
 
@@ -666,8 +674,8 @@ export class DeviceHub extends DurableObject<Env> {
     this.ctx.storage.sql.exec(
       `INSERT INTO devices (
          device_id, name, platform, last_seen, online, aria2_version,
-         free_bytes, total_bytes, download_speed, num_active, num_waiting
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         free_bytes, total_bytes, download_speed, num_active, num_waiting, gdown_available
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(device_id) DO UPDATE SET
          name = excluded.name,
          platform = excluded.platform,
@@ -678,7 +686,8 @@ export class DeviceHub extends DurableObject<Env> {
          total_bytes = excluded.total_bytes,
          download_speed = excluded.download_speed,
          num_active = excluded.num_active,
-         num_waiting = excluded.num_waiting`,
+         num_waiting = excluded.num_waiting,
+         gdown_available = excluded.gdown_available`,
       dev.device_id,
       dev.name,
       dev.platform,
@@ -690,6 +699,7 @@ export class DeviceHub extends DurableObject<Env> {
       dev.download_speed,
       dev.num_active,
       dev.num_waiting,
+      dev.gdown_available ? 1 : 0,
     );
   }
 
@@ -721,6 +731,7 @@ export class DeviceHub extends DurableObject<Env> {
         download_speed: Number(r.download_speed),
         num_active: Number(r.num_active),
         num_waiting: Number(r.num_waiting),
+        gdown_available: Number(r.gdown_available ?? 0),
       };
     });
   }
