@@ -330,6 +330,7 @@ export function renderLiveViewHtml(opts: {
   .task {
     background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
     padding: 13px 15px; display: flex; flex-direction: column; gap: 9px;
+    contain: layout style;
   }
   .task.selected { border-color: var(--accent); background: var(--surface-2); }
   .task-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
@@ -345,77 +346,104 @@ export function renderLiveViewHtml(opts: {
   .badge.complete { color: var(--green); background: var(--green-soft); border-color: rgba(16,185,129,0.3); }
   .badge.error { color: var(--red); background: var(--red-soft); border-color: rgba(239,68,68,0.3); }
 
-  .pbar { height: 8px; border-radius: 999px; background: rgba(148,163,184,0.14); overflow: hidden; position: relative; }
-  .pfill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width 140ms linear; position: relative; }
+  .pbar { height: 9px; border-radius: 999px; background: rgba(148,163,184,0.13); overflow: hidden; position: relative; contain: layout style; }
+  .pfill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); will-change: width; position: relative; }
   .pfill.complete { background: var(--green); }
   .pfill.error { background: var(--red); }
   .pfill.paused { background: var(--purple); }
 
-  /* 6 Distinct Custom Progress Bar Designs */
-  @keyframes pbarShimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(200%); } }
+  /* 6 Innovative GPU-Smooth Progress Bar Designs */
+  @keyframes pbarShimmer { 0% { transform: translate3d(-120%,0,0); } 100% { transform: translate3d(240%,0,0); } }
   @keyframes pbarStripe { 0% { background-position: 0 0; } 100% { background-position: 28px 0; } }
+  @keyframes orbPulse { 0%, 100% { box-shadow: 0 0 8px #fff, 0 0 16px var(--accent); } 50% { box-shadow: 0 0 14px #fff, 0 0 26px var(--accent); } }
 
-  /* 1. Neon Flow (shimmer beam + glowing spark tip) */
-  html[data-pbar="neon-flow"] .pbar { height: 9px; box-shadow: inset 0 1px 3px rgba(0,0,0,0.45); }
-  html[data-pbar="neon-flow"] .pfill.active::before {
+  /* 1. Quantum Plasma Beam */
+  html[data-pbar="quantum-pulse"] .pbar, html[data-pbar="neon-flow"] .pbar {
+    height: 10px; background: rgba(10,16,30,0.85); border: 1px solid rgba(56,189,248,0.22);
+    box-shadow: inset 0 1px 4px rgba(0,0,0,0.6);
+  }
+  html[data-pbar="quantum-pulse"] .pfill.active, html[data-pbar="neon-flow"] .pfill.active {
+    background: linear-gradient(90deg, #0ea5e9, var(--accent), #34d399);
+    overflow: visible;
+  }
+  html[data-pbar="quantum-pulse"] .pfill.active::before, html[data-pbar="neon-flow"] .pfill.active::before {
+    content: ""; position: absolute; inset: 0; border-radius: inherit;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.55), transparent);
+    animation: pbarShimmer 1.5s infinite linear;
+  }
+  html[data-pbar="quantum-pulse"] .pfill.active::after, html[data-pbar="neon-flow"] .pfill.active::after {
+    content: ""; position: absolute; right: -3px; top: 50%; width: 10px; height: 10px;
+    transform: translateY(-50%); background: #fff; border-radius: 50%;
+    animation: orbPulse 1.2s ease-in-out infinite;
+  }
+
+  /* 2. Equalizer Spectrum Capsules */
+  html[data-pbar="equalizer-eq"] .pbar, html[data-pbar="segmented"] .pbar {
+    height: 13px; border-radius: 4px; background: rgba(148,163,184,0.1);
+    -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 10px);
+    mask-image: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 10px);
+  }
+  html[data-pbar="equalizer-eq"] .pfill, html[data-pbar="segmented"] .pfill {
+    border-radius: 3px;
+    background: linear-gradient(90deg, var(--accent-2), var(--accent), var(--green));
+  }
+
+  /* 3. Cyber Tactical HUD (Chamfered + Telemetry Ruler) */
+  html[data-pbar="cyber-hud"] .pbar, html[data-pbar="cyber-notch"] .pbar {
+    height: 13px; border-radius: 0;
+    clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+    background: repeating-linear-gradient(90deg, rgba(56,189,248,0.22) 0 1px, rgba(15,23,42,0.75) 1px 16px);
+  }
+  html[data-pbar="cyber-hud"] .pfill, html[data-pbar="cyber-notch"] .pfill {
+    border-radius: 0; clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+    background: linear-gradient(90deg, #6366f1, #22d3ee, #10b981);
+  }
+  html[data-pbar="cyber-hud"] .pfill.active::before, html[data-pbar="cyber-notch"] .pfill.active::before {
     content: ""; position: absolute; inset: 0;
-    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent);
-    animation: pbarShimmer 1.6s infinite linear;
-  }
-  html[data-pbar="neon-flow"] .pfill.active::after {
-    content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 6px;
-    background: #fff; border-radius: 999px; box-shadow: 0 0 10px #fff, 0 0 16px var(--accent);
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent);
+    animation: pbarShimmer 1.8s infinite linear;
   }
 
-  /* 2. Segmented LED Matrix (discrete blocks) */
-  html[data-pbar="segmented"] .pbar { height: 11px; border-radius: 3px; background: rgba(148,163,184,0.12); }
-  html[data-pbar="segmented"] .pfill { border-radius: 2px; }
-  html[data-pbar="segmented"] .pbar::after {
-    content: ""; position: absolute; inset: 0; pointer-events: none;
-    background: repeating-linear-gradient(90deg, transparent 0 10px, rgba(6,9,15,0.85) 10px 13px);
-  }
-
-  /* 3. Striped Industrial (45-deg animated barber-pole) */
-  html[data-pbar="striped"] .pbar { height: 10px; border-radius: 5px; border: 1px solid rgba(148,163,184,0.2); }
-  html[data-pbar="striped"] .pfill { border-radius: 4px; }
+  /* 4. Striped Industrial (45-deg animated barber-pole) */
+  html[data-pbar="striped"] .pbar { height: 11px; border-radius: 6px; border: 1px solid rgba(148,163,184,0.22); }
+  html[data-pbar="striped"] .pfill { border-radius: 5px; }
   html[data-pbar="striped"] .pfill.active {
     background-image: linear-gradient(
       45deg,
-      rgba(255,255,255,0.22) 25%, transparent 25%,
-      transparent 50%, rgba(255,255,255,0.22) 50%,
-      rgba(255,255,255,0.22) 75%, transparent 75%, transparent
+      rgba(255,255,255,0.24) 25%, transparent 25%,
+      transparent 50%, rgba(255,255,255,0.24) 50%,
+      rgba(255,255,255,0.24) 75%, transparent 75%, transparent
     ), linear-gradient(90deg, var(--accent), var(--accent-2));
     background-size: 28px 28px, 100% 100%;
     animation: pbarStripe 0.8s linear infinite;
   }
 
-  /* 4. Cyber Notch (angled chamfered geometry + ruler ticks) */
-  html[data-pbar="cyber-notch"] .pbar {
-    height: 11px; border-radius: 0;
-    clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
-    background: repeating-linear-gradient(90deg, rgba(148,163,184,0.16) 0 1px, rgba(148,163,184,0.06) 1px 20px);
+  /* 5. Liquid Aurora Glass Tube */
+  html[data-pbar="liquid-aurora"] .pbar, html[data-pbar="liquid-wave"] .pbar {
+    height: 14px; border-radius: 999px; background: rgba(7,11,20,0.9);
+    border: 1px solid rgba(148,163,184,0.2); box-shadow: inset 0 2px 6px rgba(0,0,0,0.7);
   }
-  html[data-pbar="cyber-notch"] .pfill { border-radius: 0; clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 100%, 0 100%); }
-
-  /* 5. Liquid Wave (taller pill + dual sheen) */
-  html[data-pbar="liquid-wave"] .pbar { height: 12px; border-radius: 999px; background: rgba(15,23,42,0.85); border: 1px solid var(--border); }
-  html[data-pbar="liquid-wave"] .pfill {
-    background: linear-gradient(180deg, rgba(255,255,255,0.28) 0%, transparent 55%), linear-gradient(90deg, var(--accent), var(--accent-2), var(--green));
-    box-shadow: 0 0 12px var(--accent-soft);
+  html[data-pbar="liquid-aurora"] .pfill, html[data-pbar="liquid-wave"] .pfill {
+    background: linear-gradient(180deg, rgba(255,255,255,0.34) 0%, transparent 52%), linear-gradient(90deg, #06b6d4, #6366f1, #ec4899, #10b981);
+    box-shadow: 0 0 14px rgba(56,189,248,0.35);
   }
-  html[data-pbar="liquid-wave"] .pfill.active::before {
-    content: ""; position: absolute; inset: 0;
-    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.32), transparent);
-    animation: pbarShimmer 2s ease-in-out infinite;
+  html[data-pbar="liquid-aurora"] .pfill.active::before, html[data-pbar="liquid-wave"] .pfill.active::before {
+    content: ""; position: absolute; inset: 0; border-radius: inherit;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.38), transparent);
+    animation: pbarShimmer 2.1s ease-in-out infinite;
   }
 
-  /* 6. Minimal Precision Rail (3px hairline + glowing thumb) */
-  html[data-pbar="minimal-rail"] .pbar { height: 3px; overflow: visible; margin: 5px 0; background: rgba(148,163,184,0.22); }
-  html[data-pbar="minimal-rail"] .pfill { overflow: visible; }
-  html[data-pbar="minimal-rail"] .pfill.active::after {
-    content: ""; position: absolute; right: -4px; top: 50%; width: 9px; height: 9px;
+  /* 6. Orbit Laser Rail (3px precision rail + diamond beacon) */
+  html[data-pbar="orbit-rail"] .pbar, html[data-pbar="minimal-rail"] .pbar {
+    height: 4px; overflow: visible; margin: 6px 0; background: rgba(148,163,184,0.18);
+  }
+  html[data-pbar="orbit-rail"] .pfill, html[data-pbar="minimal-rail"] .pfill {
+    overflow: visible; background: linear-gradient(90deg, transparent 0%, var(--accent-2) 35%, var(--accent) 100%);
+  }
+  html[data-pbar="orbit-rail"] .pfill.active::after, html[data-pbar="minimal-rail"] .pfill.active::after {
+    content: ""; position: absolute; right: -5px; top: 50%; width: 10px; height: 10px;
     transform: translateY(-50%) rotate(45deg);
-    background: var(--accent); border: 1.5px solid #fff; box-shadow: 0 0 10px var(--accent);
+    background: #fff; border: 2px solid var(--accent); box-shadow: 0 0 12px var(--accent);
   }
   .task-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
@@ -748,12 +776,12 @@ export function renderLiveViewHtml(opts: {
                 <option value="name">Sort: Name</option>
               </select>
               <select class="select" id="quickPbarSelect" title="Progress Bar Design" style="padding:6px 10px;">
-                <option value="neon-flow">Bar: Neon Flow</option>
-                <option value="segmented">Bar: LED Blocks</option>
-                <option value="striped">Bar: Striped</option>
-                <option value="cyber-notch">Bar: Cyber Notch</option>
-                <option value="liquid-wave">Bar: Liquid Wave</option>
-                <option value="minimal-rail">Bar: Minimal Rail</option>
+                <option value="quantum-pulse">Bar: Quantum Plasma</option>
+                <option value="equalizer-eq">Bar: Spectrum EQ</option>
+                <option value="cyber-hud">Bar: Cyber HUD</option>
+                <option value="striped">Bar: Turbo Stripe</option>
+                <option value="liquid-aurora">Bar: Liquid Aurora</option>
+                <option value="orbit-rail">Bar: Orbit Laser</option>
               </select>
               <select class="select" id="quickSizeFmtSelect" title="Download Size Format" style="padding:6px 10px;">
                 <option value="auto">Size: 1.45 GB</option>
@@ -1117,12 +1145,12 @@ export function renderLiveViewHtml(opts: {
             <div class="stat-tile">
               <div class="stat-tile-k">Progress Bar Design</div>
               <select class="select" id="prefPbarStyle" style="width:100%;margin-top:6px;">
-                <option value="neon-flow">Neon Flow (Shimmer + Spark)</option>
-                <option value="segmented">Segmented LED Matrix</option>
-                <option value="striped">Striped Industrial (45deg)</option>
-                <option value="cyber-notch">Cyber Notch + Ruler</option>
-                <option value="liquid-wave">Liquid Wave Pill</option>
-                <option value="minimal-rail">Minimal Precision Rail</option>
+                <option value="quantum-pulse">Quantum Plasma Beam</option>
+                <option value="equalizer-eq">Spectrum Equalizer</option>
+                <option value="cyber-hud">Cyber Tactical HUD</option>
+                <option value="striped">Turbo Industrial Stripe</option>
+                <option value="liquid-aurora">Liquid Aurora Glass</option>
+                <option value="orbit-rail">Orbit Laser Rail</option>
               </select>
               <div class="pbar" style="margin-top:9px;"><div class="pfill active" style="width:68%;"></div></div>
             </div>
@@ -1311,7 +1339,7 @@ let prefs = {
   density: "comfortable",
   motion: "fluid",
   radius: "rounded",
-  pbarStyle: "neon-flow",
+  pbarStyle: "quantum-pulse",
   sizeFormat: "auto",
   scale: 100,
   glass: true,
@@ -1773,12 +1801,15 @@ function startSmoothProgressLoop() {
         const rem = anc.tot > estComp ? Math.max(0, Math.round((anc.tot - estComp) / anc.spd)) : 0;
         const pf = el.querySelector(".pfill");
         if (pf) pf.style.width = pct.toFixed(2) + "%";
-        const pEl = el.querySelector(".tm-pct");
-        if (pEl) pEl.innerHTML = svgIcon("barChart", "ico-sm") + " " + esc(pct.toFixed(2) + "%");
-        const bEl = el.querySelector(".tm-bytes");
-        if (bEl) bEl.innerHTML = svgIcon("save", "ico-sm") + " " + esc(fmtBytes(estComp) + " / " + fmtBytes(anc.tot));
-        const eEl = el.querySelector(".tm-eta");
-        if (eEl) eEl.innerHTML = svgIcon("clock", "ico-sm") + " " + esc(fmtEta(rem));
+        const pEl = el.querySelector(".tm-pct .tv");
+        const pTxt = pct.toFixed(2) + "%";
+        if (pEl && pEl.textContent !== pTxt) pEl.textContent = pTxt;
+        const bEl = el.querySelector(".tm-bytes .tv");
+        const bTxt = fmtBytes(estComp) + " / " + fmtBytes(anc.tot);
+        if (bEl && bEl.textContent !== bTxt) bEl.textContent = bTxt;
+        const eEl = el.querySelector(".tm-eta .tv");
+        const eTxt = fmtEta(rem);
+        if (eEl && eEl.textContent !== eTxt) eEl.textContent = eTxt;
       }
     }
     smoothRafId = requestAnimationFrame(step);
@@ -1886,8 +1917,12 @@ function renderTasks() {
         '</div>' +
         '<div class="pbar"><div class="pfill ' + esc(task.status) + '"></div></div>' +
         '<div class="task-meta">' +
-          '<span class="tm-dev"></span><span class="tm-pct"></span><span class="tm-bytes"></span>' +
-          '<span class="tm-spd"></span><span class="tm-eta"></span><span class="mono tm-gid"></span>' +
+          '<span class="tm-dev">' + svgIcon("smartphone", "ico-sm") + ' <span class="tv"></span></span>' +
+          '<span class="tm-pct">' + svgIcon("barChart", "ico-sm") + ' <span class="tv"></span></span>' +
+          '<span class="tm-bytes">' + svgIcon("save", "ico-sm") + ' <span class="tv"></span></span>' +
+          '<span class="tm-spd">' + svgIcon("bolt", "ico-sm") + ' <span class="tv"></span></span>' +
+          '<span class="tm-eta">' + svgIcon("clock", "ico-sm") + ' <span class="tv"></span></span>' +
+          '<span class="mono tm-gid">' + svgIcon("hash", "ico-sm") + ' <span class="tv"></span></span>' +
         '</div>' +
         '<div class="tm-err" style="display:none;margin:6px 0;padding:6px 9px;border-radius:8px;background:rgba(244,63,94,0.12);border:1px solid rgba(244,63,94,0.28);color:#fda4af;font-size:0.75rem;"></div>' +
         '<div class="task-actions">' + buildTaskButtonsHtml(device.device_id, task) +
@@ -1907,17 +1942,16 @@ function renderTasks() {
     if (nm && nm.textContent !== nameTxt) nm.textContent = nameTxt;
     const pf = el.querySelector(".pfill");
     if (pf) pf.style.width = pct.toFixed(1) + "%";
-    const setMeta = (sel, ico, txt) => {
-      const n = el.querySelector(sel);
-      const html = svgIcon(ico, "ico-sm") + " " + esc(txt);
-      if (n && n.innerHTML !== html) n.innerHTML = html;
+    const setMeta = (sel, txt) => {
+      const n = el.querySelector(sel + " .tv");
+      if (n && n.textContent !== txt) n.textContent = txt;
     };
-    setMeta(".tm-dev", "smartphone", device.device_id);
-    setMeta(".tm-pct", "barChart", pct.toFixed(1) + "%");
-    setMeta(".tm-bytes", "save", fmtBytes(task.completed_length) + " / " + fmtBytes(task.total_length));
-    setMeta(".tm-spd", "bolt", fmtBytes(task.download_speed) + "/s");
-    setMeta(".tm-eta", "clock", fmtEta(rem));
-    setMeta(".tm-gid", "hash", task.gid);
+    setMeta(".tm-dev", device.device_id);
+    setMeta(".tm-pct", pct.toFixed(1) + "%");
+    setMeta(".tm-bytes", fmtBytes(task.completed_length) + " / " + fmtBytes(task.total_length));
+    setMeta(".tm-spd", fmtBytes(task.download_speed) + "/s");
+    setMeta(".tm-eta", fmtEta(rem));
+    setMeta(".tm-gid", task.gid);
     const errBox = el.querySelector(".tm-err");
     if (errBox) {
       if (task.status === "error" && task.error_message) {
