@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import re
+from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlencode, urlparse
 
 import httpx
@@ -183,11 +184,23 @@ class LinkResolver:
             "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"
         }
 
+        cookies_jar = None
+        cookies_file = Path.home() / ".cache" / "gdown" / "cookies.txt"
+        if cookies_file.is_file():
+            try:
+                import http.cookiejar
+                jar = http.cookiejar.MozillaCookieJar(str(cookies_file))
+                jar.load(ignore_discard=True, ignore_expires=True)
+                cookies_jar = jar
+            except Exception:
+                cookies_jar = None
+
         try:
             async with httpx.AsyncClient(
                 follow_redirects=True,
                 timeout=self._timeout,
                 headers=headers,
+                cookies=cookies_jar,
             ) as client:
                 async with client.stream("GET", candidate_url) as response:
                     if response.status_code == 404:

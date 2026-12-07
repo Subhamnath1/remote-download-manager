@@ -20,9 +20,9 @@ allow-overwrite=false
 
 # --- Multi-Connection Speed & Termux Disk Tuning ---
 max-concurrent-downloads=${MAX_CONCURRENT_DOWNLOADS}
-max-connection-per-server=8
-split=8
-min-split-size=5M
+max-connection-per-server=16
+split=16
+min-split-size=1M
 # 'trunc' avoids slow falloc/prealloc issues on Android shared/F2FS storage
 file-allocation=trunc
 disk-cache=32M

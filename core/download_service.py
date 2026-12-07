@@ -82,7 +82,7 @@ class DownloadService:
         if engine_mode == "gdown" or (
             engine_mode != "aria2"
             and self._gdown.is_available()
-            and (folder_id is not None or is_drive_file)
+            and folder_id is not None
         ):
             return await self._gdown.start_download(
                 candidate_url,
@@ -91,11 +91,25 @@ class DownloadService:
                 is_folder=folder_id is not None,
             )
 
-        resolved = await self._resolver.resolve(candidate_url)
+        try:
+            resolved = await self._resolver.resolve(candidate_url)
+        except InvalidLinkError:
+            if engine_mode != "aria2" and is_drive_file and self._gdown.is_available():
+                return await self._gdown.start_download(
+                    candidate_url,
+                    custom_filename=custom_filename,
+                    target_dir=target_dir,
+                    is_folder=False,
+                )
+            raise
+
         options: dict[str, Any] = {
             "dir": str(target_dir or self._download_dir),
             "continue": "true",
             "auto-file-renaming": "false",
+            "split": "16",
+            "max-connection-per-server": "16",
+            "min-split-size": "1M",
         }
 
         chosen_name = custom_filename or resolved.filename

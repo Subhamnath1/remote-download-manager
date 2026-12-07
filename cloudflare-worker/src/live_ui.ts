@@ -2710,7 +2710,7 @@ async function submitQuickQueue(isGDrive = false) {
   const url = info.isDocs ? applyDocsExportFormat(info.url, docsFmt) : info.url;
   const engine = info.isDocs
     ? (engineSel === "aria2" ? "aria2" : undefined)
-    : (isGDrive ? "gdown" : (engineSel !== "auto" ? engineSel : undefined));
+    : (info.isFolder ? "gdown" : (engineSel !== "auto" ? engineSel : undefined));
 
   try {
     await apiAction({
@@ -2747,7 +2747,7 @@ document.getElementById("advBatchQueueBtn")?.addEventListener("click", async () 
     if (!info.url) { failCount++; continue; }
     const url = info.isDocs ? applyDocsExportFormat(info.url, docsFmt) : info.url;
     const filename = parts[1] || "";
-    const engine = engineSel !== "auto" ? engineSel : (info.isDrive && !info.isDocs ? "gdown" : undefined);
+    const engine = engineSel !== "auto" ? engineSel : (info.isFolder ? "gdown" : undefined);
     try {
       await apiAction({
         action: "queue_download",
