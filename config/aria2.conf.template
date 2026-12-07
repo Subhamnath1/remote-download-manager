@@ -15,6 +15,7 @@ save-session=${SESSION_FILE}
 save-session-interval=30
 force-save=true
 continue=true
+always-resume=true
 auto-file-renaming=false
 allow-overwrite=false
 
@@ -23,8 +24,8 @@ max-concurrent-downloads=${MAX_CONCURRENT_DOWNLOADS}
 max-connection-per-server=16
 split=16
 min-split-size=1M
-# 'trunc' avoids slow falloc/prealloc issues on Android shared/F2FS storage
-file-allocation=trunc
+# 'none' avoids sparse preallocation illusions on Android shared/F2FS storage
+file-allocation=none
 disk-cache=32M
 
 # --- Network Resilience ---

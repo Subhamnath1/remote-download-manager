@@ -166,7 +166,7 @@ class DownloadService:
             except (DownloadNotFoundError, RPCMethodError):
                 pass
 
-        if delete_partial and task.file_path:
+        if delete_partial and task.file_path and task.status != TaskStatus.COMPLETE:
             self._delete_task_files(Path(task.file_path))
 
         await self.safe_save_session()

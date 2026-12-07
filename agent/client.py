@@ -975,6 +975,32 @@ class DeviceAgent:
             return 1.0
         return self._settings.poll_interval_active if has_active else self._settings.poll_interval_idle
 
+    async def _verify_completed_file(self, ws: Any, task_dto: dict[str, Any]) -> None:
+        """Verify completed file exists on disk and trigger Android MediaScanner if available."""
+        fpath = str(task_dto.get("file_path") or "").strip()
+        if not fpath:
+            return
+        target = Path(fpath)
+        if not target.exists():
+            await self._safe_ws_send(
+                ws,
+                {
+                    "type": "device_alert",
+                    "device_id": self._settings.device_id,
+                    "level": "warning",
+                    "message": (
+                        f"WARNING: aria2 reported complete for '{task_dto.get('filename', target.name)}', "
+                        f"but file is missing on disk ({fpath})."
+                    ),
+                },
+            )
+            return
+        if shutil.which("termux-media-scan"):
+            try:
+                await self._run_local_cmd("termux-media-scan", str(target), timeout=10.0)
+            except Exception:
+                pass
+
     async def _heartbeat_loop(self, ws: Any, stop_event: asyncio.Event) -> None:
         while not stop_event.is_set():
             if self._awaiting_ack_since is not None and (time.monotonic() - self._awaiting_ack_since) > 20.0:
@@ -984,6 +1010,8 @@ class DeviceAgent:
             device_dto, tasks = await self.collect_snapshot()
             for evt in self.detect_task_events(tasks):
                 await self._safe_ws_send(ws, evt)
+                if evt.get("event") == "completed" and isinstance(evt.get("task"), dict):
+                    await self._verify_completed_file(ws, evt["task"])
             await self._check_health_alerts(ws, device_dto)
 
             await self._safe_ws_send(
