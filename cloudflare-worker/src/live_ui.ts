@@ -1789,23 +1789,27 @@ function startSmoothProgressLoop() {
     if (prefs.motion === "reduced" || document.visibilityState === "hidden" || activeView !== "downloads" || smoothAnchors.size === 0) {
       return;
     }
-    if (nowMs - lastSmoothPaint >= 65) {
+    if (nowMs - lastSmoothPaint >= 32) {
+      const dtFrame = lastSmoothPaint ? Math.min(0.25, (nowMs - lastSmoothPaint) / 1000) : 0.032;
       lastSmoothPaint = nowMs;
-      const now = Date.now();
       for (const [key, anc] of smoothAnchors.entries()) {
         const el = taskNodes.get(key);
-        if (!el || !anc || anc.spd <= 0 || anc.tot <= 0) continue;
-        const dt = Math.min(2.6, Math.max(0, (now - anc.ts) / 1000));
-        const estComp = Math.min(anc.tot, anc.comp + anc.spd * dt);
-        const pct = Math.min(100, (estComp / anc.tot) * 100);
-        const rem = anc.tot > estComp ? Math.max(0, Math.round((anc.tot - estComp) / anc.spd)) : 0;
+        if (!el || !anc || anc.tot <= 0) continue;
+        // Monotonic interpolation: catch up smoothly toward target without ever snapping backward
+        const targetNow = Math.min(anc.tot, anc.comp + anc.spd * Math.min(2.4, Math.max(0, (Date.now() - anc.ts) / 1000)));
+        if (targetNow >= anc.displayComp) {
+          anc.displayComp = Math.min(anc.tot, anc.displayComp + (targetNow - anc.displayComp) * Math.min(1, dtFrame * 6) + anc.spd * dtFrame * 0.25);
+          if (anc.displayComp > targetNow) anc.displayComp = targetNow;
+        }
+        const pct = Math.min(100, (anc.displayComp / anc.tot) * 100);
+        const rem = anc.spd > 0 && anc.tot > anc.displayComp ? Math.max(0, Math.round((anc.tot - anc.displayComp) / anc.spd)) : 0;
         const pf = el.querySelector(".pfill");
         if (pf) pf.style.width = pct.toFixed(2) + "%";
         const pEl = el.querySelector(".tm-pct .tv");
-        const pTxt = pct.toFixed(2) + "%";
+        const pTxt = pct.toFixed(1) + "%";
         if (pEl && pEl.textContent !== pTxt) pEl.textContent = pTxt;
         const bEl = el.querySelector(".tm-bytes .tv");
-        const bTxt = fmtBytes(estComp) + " / " + fmtBytes(anc.tot);
+        const bTxt = fmtBytes(anc.displayComp) + " / " + fmtBytes(anc.tot);
         if (bEl && bEl.textContent !== bTxt) bEl.textContent = bTxt;
         const eEl = el.querySelector(".tm-eta .tv");
         const eTxt = fmtEta(rem);
@@ -1940,17 +1944,22 @@ function renderTasks() {
     const nm = el.querySelector(".task-name");
     const nameTxt = task.filename || task.gid;
     if (nm && nm.textContent !== nameTxt) nm.textContent = nameTxt;
+    const prevAnc = smoothAnchors.get(key);
+    const isSmoothActive = task.status === "active" && task.download_speed > 0 && task.total_length > 0 && prefs.motion !== "reduced";
     const pf = el.querySelector(".pfill");
-    if (pf) pf.style.width = pct.toFixed(1) + "%";
+    if (pf && !isSmoothActive) pf.style.width = pct.toFixed(1) + "%";
+    else if (pf && !prevAnc) pf.style.width = pct.toFixed(2) + "%";
     const setMeta = (sel, txt) => {
       const n = el.querySelector(sel + " .tv");
       if (n && n.textContent !== txt) n.textContent = txt;
     };
     setMeta(".tm-dev", device.device_id);
-    setMeta(".tm-pct", pct.toFixed(1) + "%");
-    setMeta(".tm-bytes", fmtBytes(task.completed_length) + " / " + fmtBytes(task.total_length));
+    if (!isSmoothActive || !prevAnc) {
+      setMeta(".tm-pct", pct.toFixed(1) + "%");
+      setMeta(".tm-bytes", fmtBytes(task.completed_length) + " / " + fmtBytes(task.total_length));
+      setMeta(".tm-eta", fmtEta(rem));
+    }
     setMeta(".tm-spd", fmtBytes(task.download_speed) + "/s");
-    setMeta(".tm-eta", fmtEta(rem));
     setMeta(".tm-gid", task.gid);
     const errBox = el.querySelector(".tm-err");
     if (errBox) {
@@ -1966,15 +1975,20 @@ function renderTasks() {
       container.insertBefore(el, container.children[idx] || null);
     }
 
-    if (task.status === "active" && task.download_speed > 0 && task.total_length > 0) {
-      const prevA = smoothAnchors.get(key);
-      if (!prevA || prevA.comp !== Number(task.completed_length) || prevA.spd !== Number(task.download_speed)) {
-        smoothAnchors.set(key, {
-          comp: Number(task.completed_length || 0),
-          spd: Number(task.download_speed || 0),
-          tot: Number(task.total_length || 0),
-          ts: Date.now(),
-        });
+    if (isSmoothActive) {
+      const compNum = Number(task.completed_length || 0);
+      const spdNum = Number(task.download_speed || 0);
+      const totNum = Number(task.total_length || 0);
+      if (!prevAnc) {
+        smoothAnchors.set(key, { comp: compNum, displayComp: compNum, spd: spdNum, tot: totNum, ts: Date.now() });
+      } else if (prevAnc.comp !== compNum || prevAnc.spd !== spdNum) {
+        // Keep displayComp monotonic unless a genuine file reset (>5% drop) occurred
+        const keepDisp = (compNum + totNum * 0.05 < prevAnc.displayComp) ? compNum : prevAnc.displayComp;
+        prevAnc.comp = compNum;
+        prevAnc.displayComp = keepDisp;
+        prevAnc.spd = spdNum;
+        prevAnc.tot = totNum;
+        prevAnc.ts = Date.now();
       }
     } else {
       smoothAnchors.delete(key);
