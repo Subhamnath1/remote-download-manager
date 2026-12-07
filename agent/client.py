@@ -117,6 +117,8 @@ class DeviceAgent:
         self._last_stats: Any = None
         self._last_aria2_revive_at = 0.0
         self._active_ws: Any = None
+        if hasattr(self._service, "gdown_runner"):
+            self._service.gdown_runner._on_update = self.wake
 
     async def _safe_ws_send(self, ws: Any, payload: dict[str, Any], timeout: float = 10.0) -> None:
         """Serialize and bound WebSocket sends so half-open sockets fail fast."""
@@ -237,6 +239,7 @@ class DeviceAgent:
             "num_active": stats.num_active if stats else 0,
             "num_waiting": stats.num_waiting if stats else 0,
             "num_stopped": stats.num_stopped if stats else 0,
+            "gdown_available": self._service.gdown_runner.is_available() if hasattr(self._service, "gdown_runner") else False,
             "git_commit": await self._get_git_commit(),
         }
         return device_dto, tasks
@@ -256,9 +259,22 @@ class DeviceAgent:
 
         try:
             if action == "queue_download":
+                raw_dir = str(payload.get("dir") or "").strip()
+                queue_kwargs: dict[str, Any] = {
+                    "custom_filename": payload.get("filename"),
+                }
+                if raw_dir:
+                    candidate_dir = Path(raw_dir).expanduser()
+                    queue_kwargs["target_dir"] = (
+                        candidate_dir
+                        if candidate_dir.is_absolute()
+                        else self._settings.download_dir / candidate_dir
+                    )
+                if payload.get("engine"):
+                    queue_kwargs["engine"] = payload.get("engine")
                 task = await self._service.queue_download(
                     str(payload["url"]),
-                    custom_filename=payload.get("filename"),
+                    **queue_kwargs,
                 )
                 self._tracked[task.gid] = _TrackedState(
                     status=task.status,
@@ -428,6 +444,8 @@ class DeviceAgent:
             "pty_close": lambda a: self._tools.close_pty(str(a.get("session_id", ""))),
             "get_file": self._tool_get_file,
             "self_update": self._tool_self_update,
+            "gdown_status": self._tool_gdown_status,
+            "gdown_install": self._tool_gdown_install,
         }
 
         fn = handlers.get(tool_name)
@@ -508,6 +526,29 @@ class DeviceAgent:
     async def _tool_save_session(self, _: dict[str, Any]) -> dict[str, Any]:
         await self._service.safe_save_session()
         return {"ok": True, "message": "aria2 session saved."}
+
+    async def _tool_gdown_status(self, _: dict[str, Any]) -> dict[str, Any]:
+        status = await self._service.gdown_runner.get_status()
+        return {"ok": True, **status}
+
+    async def _tool_gdown_install(self, _: dict[str, Any]) -> dict[str, Any]:
+        rc, out = await self._run_local_cmd(
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--upgrade",
+            "gdown",
+            timeout=120.0,
+        )
+        self._service.gdown_runner._cached_version = None
+        status = await self._service.gdown_runner.get_status()
+        return {
+            "ok": rc == 0 and bool(status.get("available")),
+            "exit_code": rc,
+            "output": out[-1200:],
+            **status,
+        }
 
     async def _tool_screenshot(self, args: dict[str, Any]) -> dict[str, Any]:
         res = await self._tools.capture_screenshot()

@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from core.exceptions import DownloadNotFoundError, RPCMethodError, UrlUpdateError
+from core.exceptions import DownloadNotFoundError, InvalidLinkError, RPCMethodError, UrlUpdateError
+from core.gdrive_runner import GDownRunner
 from core.link_resolver import LinkResolver
 from core.models import DownloadTask, GlobalStats, TaskStatus
 from core.rpc_client import Aria2RPCClient
@@ -34,10 +35,17 @@ class DownloadService:
         rpc: Aria2RPCClient,
         download_dir: Path,
         link_resolver: LinkResolver | None = None,
+        gdown_runner: GDownRunner | None = None,
     ) -> None:
         self._rpc = rpc
         self._download_dir = download_dir
         self._resolver = link_resolver or LinkResolver()
+        self._gdown = gdown_runner or GDownRunner(download_dir=download_dir)
+
+    @property
+    def gdown_runner(self) -> GDownRunner:
+        """Return the managed gdown runner instance."""
+        return self._gdown
 
     async def check_health(self) -> str:
         """Verify aria2 RPC connectivity and return the aria2 version string."""
@@ -49,9 +57,41 @@ class DownloadService:
         raw_url: str,
         custom_filename: str | None = None,
         target_dir: Path | None = None,
+        engine: str | None = None,
     ) -> DownloadTask:
-        """Resolve a URL, queue it in aria2, save session, and return its DownloadTask."""
-        resolved = await self._resolver.resolve(raw_url)
+        """Resolve a URL, queue it in gdown or aria2, and return its DownloadTask."""
+        engine_mode = (engine or "auto").strip().lower()
+        candidate_url = raw_url.strip()
+        if engine_mode == "gdown":
+            candidate_url = LinkResolver.normalize_google_drive_input(candidate_url)
+        else:
+            # Also auto-normalize bare Drive IDs if someone pastes one directly
+            try:
+                LinkResolver.validate_url(candidate_url)
+            except InvalidLinkError:
+                normalized = LinkResolver.normalize_google_drive_input(candidate_url)
+                if normalized != candidate_url:
+                    candidate_url = normalized
+
+        docs_export = LinkResolver.extract_google_drive_docs_export(candidate_url)
+        folder_id = LinkResolver.extract_google_drive_folder_id(candidate_url)
+        is_drive_file = False
+        if not folder_id and not docs_export:
+            is_drive_file = LinkResolver.extract_google_drive_id(candidate_url) is not None
+
+        if engine_mode == "gdown" or (
+            engine_mode != "aria2"
+            and self._gdown.is_available()
+            and (folder_id is not None or is_drive_file)
+        ):
+            return await self._gdown.start_download(
+                candidate_url,
+                custom_filename=custom_filename,
+                target_dir=target_dir,
+                is_folder=folder_id is not None,
+            )
+
+        resolved = await self._resolver.resolve(candidate_url)
         options: dict[str, Any] = {
             "dir": str(target_dir or self._download_dir),
             "continue": "true",
@@ -72,6 +112,8 @@ class DownloadService:
 
     async def pause(self, gid: str) -> DownloadTask:
         """Pause an active or waiting download."""
+        if self._gdown.owns_gid(gid):
+            return await self._gdown.pause(gid)
         try:
             await self._rpc.pause(gid)
         except RPCMethodError:
@@ -81,12 +123,17 @@ class DownloadService:
 
     async def resume(self, gid: str) -> DownloadTask:
         """Resume a paused download."""
+        if self._gdown.owns_gid(gid):
+            return await self._gdown.resume(gid)
         await self._rpc.unpause(gid)
         await self.safe_save_session()
         return await self.get_task(gid)
 
     async def cancel(self, gid: str, delete_partial: bool = False) -> None:
-        """Cancel/remove a download from aria2 and optionally remove partial files."""
+        """Cancel/remove a download and optionally remove partial files."""
+        if self._gdown.owns_gid(gid):
+            await self._gdown.cancel(gid, delete_partial=delete_partial)
+            return
         task: DownloadTask | None = None
         try:
             task = await self.get_task(gid)
@@ -172,7 +219,8 @@ class DownloadService:
         await self.safe_save_session()
 
     async def purge_stopped(self) -> None:
-        """Clear completed/errored entries from aria2 memory."""
+        """Clear completed/errored entries from aria2 memory and gdown history."""
+        self._gdown.purge_stopped()
         await self._rpc.purge_download_result()
         await self.safe_save_session()
 
@@ -213,11 +261,15 @@ class DownloadService:
         return await self.get_task(gid)
 
     async def get_task_raw(self, gid: str) -> dict[str, Any]:
-        """Fetch raw aria2 status dictionary for detailed inspection."""
+        """Fetch raw aria2 or gdown status dictionary for detailed inspection."""
+        if self._gdown.owns_gid(gid):
+            return self._gdown.get_task_raw(gid)
         return await self._rpc.tell_status(gid)
 
     async def get_task(self, gid: str) -> DownloadTask:
         """Fetch and normalize a single task by GID."""
+        if self._gdown.owns_gid(gid):
+            return self._gdown.get_task(gid)
         raw = await self._rpc.tell_status(gid)
         return self.parse_task(raw)
 
@@ -231,17 +283,21 @@ class DownloadService:
         stopped_raw = await self._rpc.tell_stopped(0, stopped_limit)
         stats_raw = await self._rpc.get_global_stat()
 
+        gdown_tasks = self._gdown.list_tasks(stopped_limit=stopped_limit)
+        gd_speed, gd_active, gd_waiting, gd_stopped = self._gdown.active_speed_and_counts()
+
         tasks = [
+            *gdown_tasks,
             *(self.parse_task(item) for item in active_raw),
             *(self.parse_task(item) for item in waiting_raw),
             *(self.parse_task(item) for item in stopped_raw),
         ]
         stats = GlobalStats(
-            download_speed=int(stats_raw.get("downloadSpeed", 0)),
+            download_speed=int(stats_raw.get("downloadSpeed", 0)) + gd_speed,
             upload_speed=int(stats_raw.get("uploadSpeed", 0)),
-            num_active=int(stats_raw.get("numActive", 0)),
-            num_waiting=int(stats_raw.get("numWaiting", 0)),
-            num_stopped=int(stats_raw.get("numStopped", 0)),
+            num_active=int(stats_raw.get("numActive", 0)) + gd_active,
+            num_waiting=int(stats_raw.get("numWaiting", 0)) + gd_waiting,
+            num_stopped=int(stats_raw.get("numStopped", 0)) + gd_stopped,
         )
         return tasks, stats
 
@@ -253,7 +309,8 @@ class DownloadService:
             logger.warning("Failed to persist aria2 session: %s", exc)
 
     async def shutdown_engine(self) -> None:
-        """Save session and request graceful aria2c shutdown."""
+        """Save session and request graceful aria2c & gdown shutdown."""
+        await self._gdown.shutdown()
         await self.safe_save_session()
         await self._rpc.shutdown()
 

@@ -112,6 +112,8 @@ export type HubOutboundCommand =
       payload?: {
         url?: string;
         filename?: string;
+        engine?: string;
+        dir?: string;
         gid?: string;
         delete_partial?: boolean;
         tool?: string;

@@ -92,6 +92,25 @@ class LinkResolver:
         return cleaned
 
     @staticmethod
+    def extract_google_drive_folder_id(url: str) -> str | None:
+        """Extract a Google Drive folder ID if the URL points to a Drive folder."""
+        parsed = urlparse(url)
+        if parsed.netloc.lower() != "drive.google.com":
+            return None
+        match = _GDRIVE_FOLDER_RE.match(parsed.path)
+        return match.group("folder_id") if match else None
+
+    @staticmethod
+    def is_google_drive_url(url: str) -> bool:
+        """Return True if the URL points to a Google Drive file or folder host."""
+        parsed = urlparse(url)
+        return parsed.netloc.lower() in {
+            "drive.google.com",
+            "docs.google.com",
+            "drive.usercontent.google.com",
+        }
+
+    @staticmethod
     def extract_google_drive_docs_export(url: str) -> tuple[str, str] | None:
         """Return (kind, file_id) for Google Docs/Sheets/Slides links."""
         parsed = urlparse(url)
@@ -179,12 +198,15 @@ class LinkResolver:
                     filename = self._parse_content_disposition(
                         response.headers.get("content-disposition", "")
                     )
+                    cookie_header = "; ".join(f"{k}={v}" for k, v in client.cookies.items())
+                    out_headers = {"Cookie": cookie_header, "User-Agent": headers["User-Agent"]} if cookie_header else {"User-Agent": headers["User-Agent"]}
 
                     if "text/html" not in content_type:
                         return ResolvedLink(
                             url=str(response.url),
                             original_url=original_url,
                             filename=filename,
+                            headers=out_headers,
                         )
 
                     # Read small HTML interstitial page to extract confirm form fields
@@ -197,11 +219,36 @@ class LinkResolver:
                     if not filename:
                         filename = self._extract_gdrive_html_filename(body_text)
                     resolved_url = self._extract_gdrive_confirm_url(body_text, file_id)
-                    return ResolvedLink(
-                        url=resolved_url,
-                        original_url=original_url,
-                        filename=filename,
-                    )
+
+                    # Verify the confirmed URL actually serves a binary file rather than another HTML page
+                    async with client.stream("GET", resolved_url) as confirm_resp:
+                        confirm_ct = confirm_resp.headers.get("content-type", "").lower()
+                        confirm_name = self._parse_content_disposition(
+                            confirm_resp.headers.get("content-disposition", "")
+                        )
+                        cookie_header2 = "; ".join(f"{k}={v}" for k, v in client.cookies.items())
+                        out_headers2 = (
+                            {"Cookie": cookie_header2, "User-Agent": headers["User-Agent"]}
+                            if cookie_header2
+                            else out_headers
+                        )
+                        if "text/html" in confirm_ct:
+                            confirm_bytes = await confirm_resp.aread()
+                            confirm_html = confirm_bytes[:262_144].decode("utf-8", errors="ignore")
+                            if self._looks_like_gdrive_access_error(confirm_html):
+                                raise InvalidLinkError(
+                                    "Google Drive file is not public ('Anyone with the link' required)."
+                                )
+                            raise InvalidLinkError(
+                                "Google Drive returned an HTML confirmation page instead of the file. "
+                                "Install or use gdown for this Drive link."
+                            )
+                        return ResolvedLink(
+                            url=str(confirm_resp.url),
+                            original_url=original_url,
+                            filename=confirm_name or filename,
+                            headers=out_headers2,
+                        )
         except httpx.HTTPError:
             # Fall back to standard direct-download URL if pre-flight probe fails
             return ResolvedLink(url=candidate_url, original_url=original_url)

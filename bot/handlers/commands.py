@@ -253,7 +253,11 @@ async def cmd_gdownload(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     app_ctx = _ctx(context)
     try:
         normalized_url = LinkResolver.normalize_google_drive_input(raw_input)
-        task = await app_ctx.service.add_download(normalized_url, custom_filename=custom_name)
+        task = await app_ctx.service.queue_download(
+            normalized_url,
+            custom_filename=custom_name,
+            engine="gdown",
+        )
     except DownloadManagerError as exc:
         await message.reply_text(
             f"❌ Google Drive download failed: <code>{html.escape(str(exc))}</code>",

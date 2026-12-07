@@ -377,6 +377,8 @@ export class DeviceHub extends DurableObject<Env> {
         gid?: string;
         url?: string;
         filename?: string;
+        engine?: string;
+        dir?: string;
         delete_partial?: boolean;
         command?: string;
         cwd?: string;
@@ -423,7 +425,12 @@ export class DeviceHub extends DurableObject<Env> {
         if (!tool) {
           return Response.json({ ok: false, error: "tool required" }, { status: 400 });
         }
-        const timeoutMs = tool === "self_update" ? 90000 : tool === "speedtest" || tool === "file_hash" ? 45000 : 30000;
+        const timeoutMs =
+          tool === "self_update" || tool === "gdown_install"
+            ? 120000
+            : tool === "speedtest" || tool === "file_hash"
+              ? 45000
+              : 30000;
         const data = await this.runTool(deviceId, tool, body.args ?? {}, timeoutMs);
         return Response.json({ ok: Boolean(data.ok), data, error: data.error });
       }
@@ -431,6 +438,8 @@ export class DeviceHub extends DurableObject<Env> {
         const res = await this.sendRpc(deviceId, "queue_download", {
           url: body.url,
           ...(body.filename ? { filename: body.filename } : {}),
+          ...(body.engine ? { engine: body.engine } : {}),
+          ...(body.dir ? { dir: body.dir } : {}),
         });
         if (res.ok && res.task) {
           await this.spawnTaskCard(Number(this.env.AUTHORIZED_USER_ID), deviceId, res.task);
@@ -1178,6 +1187,7 @@ export class DeviceHub extends DurableObject<Env> {
       try {
         const res = await this.sendRpc(devId, "queue_download", {
           url: driveUrl,
+          engine: "gdown",
           ...(customName ? { filename: customName } : {}),
         });
         if (!res.ok || !res.task) {

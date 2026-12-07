@@ -601,10 +601,11 @@ export function renderLiveViewHtml(opts: {
         <div class="card" style="margin-bottom:14px;">
           <div class="toolbar" style="margin-bottom:8px;">
             <div style="display:flex;gap:8px;flex:1;min-width:240px;flex-wrap:wrap;">
-              <input class="input" id="quickUrlInput" placeholder="Paste HTTP/HTTPS/Magnet/Google Drive link or Drive ID..." style="flex:1;min-width:180px;" />
-              <input class="input" id="quickNameInput" placeholder="Optional filename" style="width:170px;" />
+              <input class="input" id="quickUrlInput" placeholder="Paste HTTP/HTTPS/Magnet/Google Drive file or folder link, or Drive ID..." style="flex:1;min-width:200px;" />
+              <input class="input" id="quickNameInput" placeholder="Optional filename" style="width:165px;" />
               <button class="btn primary" id="quickQueueBtn"><span data-ico="download"></span> Download</button>
-              <button class="btn" id="quickGDownloadBtn" title="Download public Google Drive file link or Drive ID"><span data-ico="globe"></span> G Download</button>
+              <button class="btn" id="quickGDownloadBtn" title="Download public Google Drive file, folder, or bare ID via gdown"><span data-ico="globe"></span> G Download</button>
+              <button class="btn sm" id="advQueueToggleBtn" title="Advanced download options &amp; batch queue"><span data-ico="sliders"></span> Advanced</button>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="btn sm primary" id="openActiveFocusBtn"><span data-ico="activity"></span> Active Focus (<span id="activeFocusBtnCount">0</span>)</button>
@@ -612,6 +613,52 @@ export function renderLiveViewHtml(opts: {
               <button class="btn sm" id="resumeAllBtn"><span data-ico="play"></span> Resume All</button>
               <button class="btn sm" id="cleanDoneBtn"><span data-ico="trash"></span> Clean Done</button>
               <button class="btn sm" id="exportQueueBtn"><span data-ico="upload"></span> Export JSON</button>
+            </div>
+          </div>
+
+          <div id="quickUrlHint" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:0.75rem;color:var(--muted);">
+            <span id="quickUrlBadge">Ready · Supports HTTP, Magnet, Google Drive files/folders &amp; Docs</span>
+            <span id="gdownStatusChip" style="display:inline-flex;align-items:center;gap:6px;"></span>
+          </div>
+
+          <div id="advQueueDrawer" style="display:none;margin-bottom:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:rgba(255,255,255,0.02);">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:8px;">
+              <div>
+                <div style="font-size:0.7rem;color:var(--muted);margin-bottom:4px;">Download Engine</div>
+                <select class="select" id="advEngineSelect" style="width:100%;padding:6px 8px;">
+                  <option value="auto">Auto (Smart: gdown for Drive)</option>
+                  <option value="gdown">gdown (Google Drive File/Folder)</option>
+                  <option value="aria2">aria2c (Multi-Connection HTTP/Magnet)</option>
+                </select>
+              </div>
+              <div>
+                <div style="font-size:0.7rem;color:var(--muted);margin-bottom:4px;">Target Device</div>
+                <select class="select" id="advDeviceSelect" style="width:100%;padding:6px 8px;">
+                  <option value="">Auto (Active Device)</option>
+                </select>
+              </div>
+              <div>
+                <div style="font-size:0.7rem;color:var(--muted);margin-bottom:4px;">Save Subfolder / Path</div>
+                <input class="input" id="advDirInput" placeholder="Default (e.g. Drive or /sdcard/...)" style="width:100%;padding:6px 8px;" />
+              </div>
+              <div>
+                <div style="font-size:0.7rem;color:var(--muted);margin-bottom:4px;">Google Docs Export Format</div>
+                <select class="select" id="advDocsFormat" style="width:100%;padding:6px 8px;">
+                  <option value="auto">Auto (PDF / XLSX / PPTX)</option>
+                  <option value="pdf">PDF (.pdf)</option>
+                  <option value="docx">Word (.docx)</option>
+                  <option value="xlsx">Excel (.xlsx)</option>
+                  <option value="csv">CSV (.csv)</option>
+                  <option value="pptx">PowerPoint (.pptx)</option>
+                </select>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
+              <div style="flex:1;min-width:220px;">
+                <div style="font-size:0.7rem;color:var(--muted);margin-bottom:4px;">Batch Queue (one URL or Drive link/ID per line, optional <code>| filename</code>)</div>
+                <textarea class="input" id="advBatchUrls" rows="2" placeholder="https://drive.google.com/file/d/.../view&#10;https://drive.google.com/drive/folders/... | MyFolder" style="width:100%;resize:vertical;font-family:var(--mono);font-size:0.74rem;"></textarea>
+              </div>
+              <button class="btn sm primary" id="advBatchQueueBtn"><span data-ico="plus"></span> Queue Batch</button>
             </div>
           </div>
 
@@ -1417,6 +1464,7 @@ function render(pushSpark = false) {
   const onlineCount = devices.filter(d => d.online).length;
 
   renderFleet(devices);
+  if (typeof updateQuickQueueDeviceUi === "function") updateQuickQueueDeviceUi();
 
   const topSub = document.getElementById("topSubLabel");
   if (topSub) topSub.textContent = selectedDevice || ("All Devices (" + onlineCount + " online)");
@@ -1673,11 +1721,13 @@ function renderTasks() {
       next.className = "task";
       next.dataset.taskKey = key;
       next.dataset.status = task.status;
+      const isGdown = String(task.gid || "").startsWith("gd_");
       next.innerHTML =
         '<div class="task-top">' +
           '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
             '<input type="checkbox" class="t-chk" data-sel-task="' + esc(key) + '" />' +
             '<div class="task-name"></div>' +
+            (isGdown ? '<span class="badge active" style="font-size:0.65rem;padding:2px 6px;">gdown</span>' : '') +
           '</div>' +
           '<span class="badge ' + esc(task.status) + '">' + esc(task.status) + '</span>' +
         '</div>' +
@@ -1686,6 +1736,7 @@ function renderTasks() {
           '<span class="tm-dev"></span><span class="tm-pct"></span><span class="tm-bytes"></span>' +
           '<span class="tm-spd"></span><span class="tm-eta"></span><span class="mono tm-gid"></span>' +
         '</div>' +
+        '<div class="tm-err" style="display:none;margin:6px 0;padding:6px 9px;border-radius:8px;background:rgba(244,63,94,0.12);border:1px solid rgba(244,63,94,0.28);color:#fda4af;font-size:0.75rem;"></div>' +
         '<div class="task-actions">' + buildTaskButtonsHtml(device.device_id, task) +
           '<button class="btn sm" data-inspect-dev="' + esc(device.device_id) + '" data-inspect-gid="' + esc(task.gid) + '">' + svgIcon("search", "ico-sm") + ' Inspect</button>' +
         '</div>';
@@ -1714,6 +1765,15 @@ function renderTasks() {
     setMeta(".tm-spd", "bolt", fmtBytes(task.download_speed) + "/s");
     setMeta(".tm-eta", "clock", fmtEta(rem));
     setMeta(".tm-gid", "hash", task.gid);
+    const errBox = el.querySelector(".tm-err");
+    if (errBox) {
+      if (task.status === "error" && task.error_message) {
+        errBox.style.display = "block";
+        errBox.textContent = task.error_message;
+      } else {
+        errBox.style.display = "none";
+      }
+    }
 
     if (needReorder && container.children[idx] !== el) {
       container.insertBefore(el, container.children[idx] || null);
@@ -1723,12 +1783,13 @@ function renderTasks() {
 
 function buildTaskButtonsHtml(devId, task) {
   const d = esc(devId), g = esc(task.gid), fn = esc(task.filename || "");
+  const isGdown = String(task.gid || "").startsWith("gd_");
   if (task.status === "active" || task.status === "waiting") {
     return (
       '<button class="btn sm" data-op="pause" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("pause", "ico-sm") + ' Pause</button>' +
-      '<button class="btn sm" data-op="link" data-dev="' + d + '" data-gid="' + g + '" data-name="' + fn + '">' + svgIcon("link", "ico-sm") + ' Link</button>' +
-      '<button class="btn sm" data-op="limit" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("gauge", "ico-sm") + ' Limit</button>' +
-      (task.status === "waiting" ? '<button class="btn sm" data-op="top" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("arrowUp", "ico-sm") + ' Top</button>' : '') +
+      (isGdown ? '' : '<button class="btn sm" data-op="link" data-dev="' + d + '" data-gid="' + g + '" data-name="' + fn + '">' + svgIcon("link", "ico-sm") + ' Link</button>') +
+      (isGdown ? '' : '<button class="btn sm" data-op="limit" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("gauge", "ico-sm") + ' Limit</button>') +
+      (!isGdown && task.status === "waiting" ? '<button class="btn sm" data-op="top" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("arrowUp", "ico-sm") + ' Top</button>' : '') +
       '<button class="btn sm warn" data-op="stop" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("stop", "ico-sm") + ' Stop</button>' +
       '<button class="btn sm danger" data-op="delete" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("trash", "ico-sm") + ' Delete</button>'
     );
@@ -1736,15 +1797,17 @@ function buildTaskButtonsHtml(devId, task) {
   if (task.status === "paused") {
     return (
       '<button class="btn sm primary" data-op="resume" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("play", "ico-sm") + ' Resume</button>' +
-      '<button class="btn sm" data-op="link" data-dev="' + d + '" data-gid="' + g + '" data-name="' + fn + '">' + svgIcon("link", "ico-sm") + ' Link</button>' +
-      '<button class="btn sm" data-op="limit" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("gauge", "ico-sm") + ' Limit</button>' +
+      (isGdown ? '' : '<button class="btn sm" data-op="link" data-dev="' + d + '" data-gid="' + g + '" data-name="' + fn + '">' + svgIcon("link", "ico-sm") + ' Link</button>') +
+      (isGdown ? '' : '<button class="btn sm" data-op="limit" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("gauge", "ico-sm") + ' Limit</button>') +
       '<button class="btn sm warn" data-op="stop" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("stop", "ico-sm") + ' Stop</button>' +
       '<button class="btn sm danger" data-op="delete" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("trash", "ico-sm") + ' Delete</button>'
     );
   }
   if (task.status === "error") {
     return (
-      '<button class="btn sm primary" data-op="link" data-dev="' + d + '" data-gid="' + g + '" data-name="' + fn + '">' + svgIcon("link", "ico-sm") + ' Fix Link</button>' +
+      (isGdown
+        ? '<button class="btn sm primary" data-op="resume" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("refresh", "ico-sm") + ' Retry</button>'
+        : '<button class="btn sm primary" data-op="link" data-dev="' + d + '" data-gid="' + g + '" data-name="' + fn + '">' + svgIcon("link", "ico-sm") + ' Fix Link</button>') +
       '<button class="btn sm danger" data-op="stop" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("trash", "ico-sm") + ' Clear</button>'
     );
   }
@@ -2527,31 +2590,176 @@ function focusQuickAdd() {
 document.getElementById("quickAddSideBtn")?.addEventListener("click", focusQuickAdd);
 document.getElementById("quickAddTopBtn")?.addEventListener("click", focusQuickAdd);
 
+function classifyDownloadUrl(raw) {
+  const s = (raw || "").trim();
+  if (!s) return { kind: "empty", url: "", isDrive: false, isFolder: false, isDocs: false };
+  if (/^[A-Za-z0-9_-]{15,}$/.test(s)) {
+    return { kind: "drive_id", url: "https://drive.google.com/file/d/" + s + "/view", isDrive: true, isFolder: false, isDocs: false };
+  }
+  const isDocs = /^https?:\\/\\/docs\\.google\\.com\\/(document|spreadsheets|presentation)\\//i.test(s);
+  const isFolder = /^https?:\\/\\/drive\\.google\\.com\\/drive(?:\\/u\\/\\d+)?\\/folders\\//i.test(s);
+  const isDrive = isDocs || isFolder || /^https?:\\/\\/(drive\\.google\\.com|drive\\.usercontent\\.google\\.com)\\//i.test(s);
+  return { kind: isFolder ? "drive_folder" : isDocs ? "google_docs" : isDrive ? "drive_file" : "direct", url: s, isDrive, isFolder, isDocs };
+}
+
+function applyDocsExportFormat(url, fmt) {
+  if (!fmt || fmt === "auto") return url;
+  const m = url.match(/^https?:\\/\\/docs\\.google\\.com\\/(document|spreadsheets|presentation)(?:\\/u\\/\\d+)?\\/d\\/([A-Za-z0-9_-]+)/i);
+  if (!m) return url;
+  return "https://docs.google.com/" + m[1].toLowerCase() + "/d/" + m[2] + "/export?format=" + encodeURIComponent(fmt);
+}
+
+function updateUrlHint() {
+  const badge = document.getElementById("quickUrlBadge");
+  if (!badge) return;
+  const info = classifyDownloadUrl(document.getElementById("quickUrlInput")?.value || "");
+  if (info.kind === "empty") {
+    badge.innerHTML = "Ready · Supports HTTP, Magnet, Google Drive files/folders &amp; Docs";
+    badge.style.color = "var(--muted)";
+  } else if (info.kind === "drive_folder") {
+    badge.innerHTML = '<b style="color:var(--accent);">Google Drive Folder</b> detected · Engine: <code>gdown --folder</code>';
+    badge.style.color = "var(--text)";
+  } else if (info.kind === "drive_id" || info.kind === "drive_file") {
+    badge.innerHTML = '<b style="color:var(--accent);">Google Drive File</b> detected · Engine: <code>gdown</code> (with resume &amp; cookie auth)';
+    badge.style.color = "var(--text)";
+  } else if (info.kind === "google_docs") {
+    badge.innerHTML = '<b style="color:var(--accent);">Google Docs/Sheets/Slides</b> detected · Direct export';
+    badge.style.color = "var(--text)";
+  } else if (/^magnet:\\?/i.test(info.url)) {
+    badge.innerHTML = '<b style="color:var(--accent);">Magnet / Torrent</b> detected · Engine: <code>aria2c</code>';
+    badge.style.color = "var(--text)";
+  } else {
+    badge.innerHTML = 'Direct URL detected · Engine: <code>aria2c</code> multi-connection';
+    badge.style.color = "var(--text)";
+  }
+}
+
+function updateQuickQueueDeviceUi() {
+  const sel = document.getElementById("advDeviceSelect");
+  const online = (state.devices || []).filter(d => d.online);
+  if (sel) {
+    const prev = sel.value;
+    const opts = ['<option value="">Auto (Active: ' + esc(targetDevice() || "none") + ')</option>']
+      .concat(online.map(d => '<option value="' + esc(d.device_id) + '">' + esc(d.name || d.device_id) + ' (' + esc(d.device_id) + ')</option>'));
+    const nextHtml = opts.join("");
+    if (sel.innerHTML !== nextHtml) {
+      sel.innerHTML = nextHtml;
+      if (prev && online.some(d => d.device_id === prev)) sel.value = prev;
+    }
+  }
+  const chip = document.getElementById("gdownStatusChip");
+  if (!chip) return;
+  const devId = (sel && sel.value) || targetDevice();
+  const devObj = (state.devices || []).find(d => d.device_id === devId);
+  if (!devObj || !devObj.online) {
+    chip.innerHTML = '<span class="badge">No online device</span>';
+  } else if (devObj.gdown_available) {
+    chip.innerHTML = '<span class="badge active" style="font-size:0.68rem;">gdown ready on ' + esc(devId) + '</span>';
+  } else {
+    chip.innerHTML = '<span class="badge error" style="font-size:0.68rem;">gdown missing</span> <button class="btn sm" id="installGdownBtn" data-dev="' + esc(devId) + '" style="padding:2px 8px;font-size:0.68rem;">Install gdown</button>';
+  }
+}
+
+document.getElementById("quickUrlInput")?.addEventListener("input", updateUrlHint);
+document.getElementById("advDeviceSelect")?.addEventListener("change", updateQuickQueueDeviceUi);
+document.getElementById("advQueueToggleBtn")?.addEventListener("click", () => {
+  const d = document.getElementById("advQueueDrawer");
+  if (d) d.style.display = d.style.display === "none" ? "block" : "none";
+});
+
+document.getElementById("gdownStatusChip")?.addEventListener("click", async (e) => {
+  const btn = e.target.closest("#installGdownBtn");
+  if (!btn) return;
+  const dev = btn.dataset.dev;
+  if (!dev) return;
+  btn.disabled = true;
+  btn.textContent = "Installing...";
+  try {
+    const res = await apiAction({ action: "exec_tool", device_id: dev, tool: "gdown_install", args: {} });
+    if (res.ok) toast("gdown installed on " + dev);
+    else toast("gdown install failed: " + (res.error || "check shell"));
+    fetchState();
+  } catch (err) { toast("gdown install error: " + err.message); }
+});
+
 async function submitQuickQueue(isGDrive = false) {
-  let url = (document.getElementById("quickUrlInput")?.value || "").trim();
+  const rawInput = (document.getElementById("quickUrlInput")?.value || "").trim();
   const filename = (document.getElementById("quickNameInput")?.value || "").trim();
-  const dev = targetDevice();
-  if (!url) {
+  const advDev = (document.getElementById("advDeviceSelect")?.value || "").trim();
+  const dev = advDev || targetDevice();
+  const engineSel = (document.getElementById("advEngineSelect")?.value || "auto").trim();
+  const customDir = (document.getElementById("advDirInput")?.value || "").trim();
+  const docsFmt = (document.getElementById("advDocsFormat")?.value || "auto").trim();
+
+  if (!rawInput) {
     if (isGDrive) {
       document.getElementById("quickUrlInput")?.focus();
-      return toast("Paste any public Google Drive file link or File ID");
+      return toast("Paste any public Google Drive file/folder link or File ID");
     }
     return toast("Enter URL and ensure device is online");
   }
   if (!dev) return toast("Ensure a device is online");
-  if (/^[A-Za-z0-9_-]{15,}$/.test(url)) {
-    url = "https://drive.google.com/file/d/" + url + "/view";
-  } else if (isGDrive && !/drive\.google\.com|docs\.google\.com|drive\.usercontent\.google\.com/i.test(url)) {
-    return toast("Enter a valid Google Drive file link or File ID");
+
+  const info = classifyDownloadUrl(rawInput);
+  if (isGDrive && !info.isDrive) {
+    return toast("Enter a valid Google Drive file/folder link or File ID");
   }
+  const url = info.isDocs ? applyDocsExportFormat(info.url, docsFmt) : info.url;
+  const engine = isGDrive ? "gdown" : (engineSel !== "auto" ? engineSel : undefined);
+
   try {
-    await apiAction({ action: "queue_download", device_id: dev, url, ...(filename ? { filename } : {}) });
+    await apiAction({
+      action: "queue_download",
+      device_id: dev,
+      url,
+      ...(filename ? { filename } : {}),
+      ...(engine ? { engine } : {}),
+      ...(customDir ? { dir: customDir } : {}),
+    });
     document.getElementById("quickUrlInput").value = "";
     document.getElementById("quickNameInput").value = "";
-    toast((isGDrive ? "Queued Google Drive download on " : "Queued download on ") + dev);
+    updateUrlHint();
+    toast((isGDrive || info.isDrive ? "Queued Google Drive download on " : "Queued download on ") + dev);
     fetchState();
   } catch (err) { toast("Queue failed: " + err.message); }
 }
+
+document.getElementById("advBatchQueueBtn")?.addEventListener("click", async () => {
+  const rawLines = (document.getElementById("advBatchUrls")?.value || "").split(/\\r?\\n/).map(l => l.trim()).filter(Boolean);
+  const advDev = (document.getElementById("advDeviceSelect")?.value || "").trim();
+  const dev = advDev || targetDevice();
+  const engineSel = (document.getElementById("advEngineSelect")?.value || "auto").trim();
+  const customDir = (document.getElementById("advDirInput")?.value || "").trim();
+  const docsFmt = (document.getElementById("advDocsFormat")?.value || "auto").trim();
+  if (!rawLines.length) return toast("Paste one or more URLs in Batch Queue");
+  if (!dev) return toast("Ensure a device is online");
+
+  let okCount = 0;
+  let failCount = 0;
+  for (const line of rawLines) {
+    const parts = line.split("|").map(s => s.trim());
+    const info = classifyDownloadUrl(parts[0]);
+    if (!info.url) { failCount++; continue; }
+    const url = info.isDocs ? applyDocsExportFormat(info.url, docsFmt) : info.url;
+    const filename = parts[1] || "";
+    const engine = engineSel !== "auto" ? engineSel : (info.isDrive && !info.isDocs ? "gdown" : undefined);
+    try {
+      await apiAction({
+        action: "queue_download",
+        device_id: dev,
+        url,
+        ...(filename ? { filename } : {}),
+        ...(engine ? { engine } : {}),
+        ...(customDir ? { dir: customDir } : {}),
+      });
+      okCount++;
+    } catch { failCount++; }
+  }
+  if (okCount > 0) document.getElementById("advBatchUrls").value = "";
+  toast("Batch queued: " + okCount + " ok" + (failCount ? ", " + failCount + " failed" : ""));
+  fetchState();
+});
+
 document.getElementById("quickQueueBtn")?.addEventListener("click", () => submitQuickQueue(false));
 document.getElementById("quickGDownloadBtn")?.addEventListener("click", () => submitQuickQueue(true));
 document.getElementById("quickUrlInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") submitQuickQueue(false); });
