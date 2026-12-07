@@ -659,6 +659,7 @@ export function renderLiveViewHtml(opts: {
                 <textarea class="input" id="advBatchUrls" rows="2" placeholder="https://drive.google.com/file/d/.../view&#10;https://drive.google.com/drive/folders/... | MyFolder" style="width:100%;resize:vertical;font-family:var(--mono);font-size:0.74rem;"></textarea>
               </div>
               <button class="btn sm primary" id="advBatchQueueBtn"><span data-ico="plus"></span> Queue Batch</button>
+              <button class="btn sm" id="driveCookiesBtn" title="Manage Google Drive cookies.txt to bypass 24h quota"><span data-ico="shield"></span> Drive Cookies</button>
             </div>
           </div>
 
@@ -2762,6 +2763,49 @@ document.getElementById("advBatchQueueBtn")?.addEventListener("click", async () 
   toast("Batch queued: " + okCount + " ok" + (failCount ? ", " + failCount + " failed" : ""));
   fetchState();
 });
+
+async function openDriveCookiesModal() {
+  const dev = targetDevice();
+  if (!dev) return toast("Select an online device first");
+  document.getElementById("modalTitle").textContent = "Google Drive Cookies (" + dev + ")";
+  const body = document.getElementById("modalBody");
+  body.innerHTML =
+    '<div class="stat-tile" style="margin-bottom:10px;"><div class="stat-tile-k">Status</div><div class="stat-tile-v" id="dcStatusTxt">Checking...</div></div>' +
+    '<div style="font-size:0.75rem;color:var(--text-2);margin-bottom:8px;">When Google Drive shows <b>"Too many users have viewed or downloaded this file recently"</b> (24h anonymous quota), export Netscape <code>cookies.txt</code> from a logged-in <code>drive.google.com</code> browser tab and paste it below.</div>' +
+    '<textarea class="input" id="dcCookiesInput" rows="6" placeholder="# Netscape HTTP Cookie File..." style="width:100%;font-family:var(--mono);font-size:0.72rem;margin-bottom:8px;"></textarea>' +
+    '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">' +
+      '<button class="btn sm danger" id="dcClearBtn">Clear Cookies</button>' +
+      '<button class="btn sm primary" id="dcSaveBtn">Save Cookies to Device</button>' +
+    '</div>';
+  document.getElementById("modalBg")?.classList.add("open");
+  try {
+    const st = await apiAction({ action: "exec_tool", device_id: dev, tool: "gdown_cookies", args: { action: "status" } });
+    const d = st.data || st;
+    const el = document.getElementById("dcStatusTxt");
+    if (el) el.textContent = d.has_auth ? ("Authenticated Google cookies active (" + fmtBytes(d.size) + ")") : (d.exists ? ("Cookies file exists (" + fmtBytes(d.size) + ", no auth SID)") : "No cookies saved (using --no-cookies)");
+  } catch (err) {
+    const el = document.getElementById("dcStatusTxt");
+    if (el) el.textContent = "Error: " + err.message;
+  }
+  document.getElementById("dcSaveBtn")?.addEventListener("click", async () => {
+    const content = (document.getElementById("dcCookiesInput")?.value || "").trim();
+    if (!content) return toast("Paste cookies.txt content first");
+    try {
+      const r = await apiAction({ action: "exec_tool", device_id: dev, tool: "gdown_cookies", args: { action: "set", content } });
+      const d = r.data || r;
+      toast(d.has_auth ? "Saved authenticated Drive cookies!" : "Saved cookies.txt");
+      document.getElementById("modalBg")?.classList.remove("open");
+    } catch (err) { toast(err.message); }
+  });
+  document.getElementById("dcClearBtn")?.addEventListener("click", async () => {
+    try {
+      await apiAction({ action: "exec_tool", device_id: dev, tool: "gdown_cookies", args: { action: "clear" } });
+      toast("Cleared cookies.txt");
+      document.getElementById("modalBg")?.classList.remove("open");
+    } catch (err) { toast(err.message); }
+  });
+}
+document.getElementById("driveCookiesBtn")?.addEventListener("click", openDriveCookiesModal);
 
 document.getElementById("quickQueueBtn")?.addEventListener("click", () => submitQuickQueue(false));
 document.getElementById("quickGDownloadBtn")?.addEventListener("click", () => submitQuickQueue(true));

@@ -236,7 +236,7 @@ class GDownRunner:
             )
             out, _ = await asyncio.wait_for(proc.communicate(), timeout=5.0)
             help_text = out.decode("utf-8", errors="ignore")
-            for flag in ("--fuzzy", "--remaining-ok", "--continue", "--retries", "--folder", "--format", "--speed"):
+            for flag in ("--fuzzy", "--remaining-ok", "--continue", "--retries", "--folder", "--format", "--speed", "--no-cookies"):
                 if flag in help_text:
                     caps.add(flag)
         except Exception:
@@ -310,6 +310,8 @@ class GDownRunner:
             args.append("--continue")
         if "--retries" in supported:
             args.extend(["--retries", "3"])
+        if "--no-cookies" in supported and not self.has_auth_cookies():
+            args.append("--no-cookies")
 
         if job.is_folder:
             if "--folder" in supported:
@@ -381,11 +383,18 @@ class GDownRunner:
             elif rc == 0:
                 self._finalize_success(job)
             else:
-                job.status = TaskStatus.ERROR
-                job.download_speed = 0
-                job.finished_at = time.time()
-                if not job.error_message:
-                    job.error_message = self._extract_error_from_logs(job.logs) or f"gdown exited with code {rc}"
+                # Fallback: try direct drive.usercontent.google.com download if gdown failed on a single file
+                recovered = False
+                if not job.is_folder and not job.cancel_requested and not job.paused_requested:
+                    recovered = await self._try_direct_usercontent_fallback(job)
+                if recovered:
+                    self._finalize_success(job)
+                else:
+                    job.status = TaskStatus.ERROR
+                    job.download_speed = 0
+                    job.finished_at = time.time()
+                    if not job.error_message:
+                        job.error_message = self._extract_error_from_logs(job.logs) or f"gdown exited with code {rc}"
         except asyncio.CancelledError:
             if job.process and job.process.returncode is None:
                 job.process.kill()
@@ -474,21 +483,129 @@ class GDownRunner:
         job.finished_at = time.time()
 
     @staticmethod
+    def cookies_path() -> Path:
+        return Path.home() / ".cache" / "gdown" / "cookies.txt"
+
+    @classmethod
+    def has_auth_cookies(cls) -> bool:
+        p = cls.cookies_path()
+        if not p.is_file():
+            return False
+        try:
+            txt = p.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return False
+        return any(f"\t{name}\t" in txt for name in ("SID", "HSID", "SSID", "SAPISID", "APISID", "__Secure-1PSID"))
+
+    @classmethod
+    def get_cookies_status(cls) -> dict[str, Any]:
+        p = cls.cookies_path()
+        exists = p.is_file()
+        size = p.stat().st_size if exists else 0
+        return {
+            "ok": True,
+            "exists": exists,
+            "path": str(p),
+            "size": size,
+            "has_auth": cls.has_auth_cookies(),
+        }
+
+    @classmethod
+    def save_cookies(cls, content: str) -> dict[str, Any]:
+        cleaned = content.strip()
+        if not cleaned:
+            return {"ok": False, "error": "Cookies content cannot be empty."}
+        p = cls.cookies_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(cleaned + "\n", encoding="utf-8")
+        try:
+            p.chmod(0o600)
+        except OSError:
+            pass
+        return cls.get_cookies_status()
+
+    @classmethod
+    def clear_cookies(cls) -> dict[str, Any]:
+        p = cls.cookies_path()
+        try:
+            p.unlink(missing_ok=True)
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "cleared": True, "path": str(p)}
+
+    async def _try_direct_usercontent_fallback(self, job: _GDownJob) -> bool:
+        """Attempt direct drive.usercontent.google.com download when gdown hits uc?id rate limits."""
+        m = re.search(r"(?:/d/|id=)([A-Za-z0-9_-]{15,})", job.url)
+        if not m:
+            return False
+        file_id = m.group(1)
+        direct_url = f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t"
+        try:
+            import httpx
+        except ImportError:
+            return False
+
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            )
+        }
+        try:
+            async with httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(20.0, read=120.0)) as client:
+                async with client.stream("GET", direct_url, headers=headers) as resp:
+                    ctype = resp.headers.get("content-type", "").lower()
+                    if resp.status_code >= 400 or "text/html" in ctype:
+                        return False
+                    total = int(resp.headers.get("content-length") or 0)
+                    cd = resp.headers.get("content-disposition", "")
+                    fn_match = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)"?', cd, re.IGNORECASE)
+                    fname = _sanitize_filename(fn_match.group(1)) if fn_match else (job.custom_filename or f"gdrive-{file_id[:8]}")
+                    dest = Path(job.dir_path) / fname
+                    job.filename = fname
+                    job.file_path = str(dest)
+                    if total > 0:
+                        job.total_length = total
+                    job.logs.append(f"Direct usercontent fallback -> {fname}")
+                    self._notify()
+
+                    done = 0
+                    last_notify = time.monotonic()
+                    last_bytes = 0
+                    with dest.open("wb") as fh:
+                        async for chunk in resp.aiter_bytes(65536):
+                            if job.cancel_requested or job.paused_requested:
+                                return False
+                            fh.write(chunk)
+                            done += len(chunk)
+                            job.completed_length = done
+                            now = time.monotonic()
+                            dt = now - last_notify
+                            if dt >= 1.0:
+                                job.download_speed = int((done - last_bytes) / dt)
+                                last_bytes = done
+                                last_notify = now
+                                self._notify()
+                    return done > 0
+        except Exception as exc:
+            job.logs.append(f"Direct fallback failed: {exc}")
+            return False
+
+    @staticmethod
     def _extract_error_from_logs(logs: deque[str]) -> str | None:
+        joined = " ".join(logs).lower()
+        if "too many users have viewed or downloaded" in joined or "quota" in joined:
+            return (
+                "Google Drive 24h anonymous quota exceeded (Too many users downloaded recently). "
+                "Paste your Google Drive cookies.txt in Drive Auth or retry later."
+            )
         for line in reversed(logs):
             lower = line.lower()
-            if any(
-                k in lower
-                for k in (
-                    "access denied",
-                    "cannot retrieve",
-                    "permission",
-                    "too many users",
-                    "failed to retrieve",
-                    "error",
-                    "not found",
-                )
-            ):
+            if any(k in lower for k in ("access denied", "cannot retrieve", "not found", "failed to retrieve")):
+                return line[:220]
+        for line in reversed(logs):
+            lower = line.lower()
+            if any(k in lower for k in ("permission", "error")):
                 return line[:220]
         return logs[-1][:220] if logs else None
 

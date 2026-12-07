@@ -449,6 +449,7 @@ class DeviceAgent:
             "self_update": self._tool_self_update,
             "gdown_status": self._tool_gdown_status,
             "gdown_install": self._tool_gdown_install,
+            "gdown_cookies": self._tool_gdown_cookies,
         }
 
         fn = handlers.get(tool_name)
@@ -532,7 +533,16 @@ class DeviceAgent:
 
     async def _tool_gdown_status(self, _: dict[str, Any]) -> dict[str, Any]:
         status = await self._service.gdown_runner.get_status()
-        return {"ok": True, **status}
+        cookies = self._service.gdown_runner.get_cookies_status()
+        return {"ok": True, **status, "cookies": cookies}
+
+    async def _tool_gdown_cookies(self, args: dict[str, Any]) -> dict[str, Any]:
+        act = str(args.get("action", "status")).lower().strip()
+        if act == "set":
+            return self._service.gdown_runner.save_cookies(str(args.get("content", "")))
+        if act == "clear":
+            return self._service.gdown_runner.clear_cookies()
+        return self._service.gdown_runner.get_cookies_status()
 
     async def _tool_gdown_install(self, _: dict[str, Any]) -> dict[str, Any]:
         rc, out = await self._run_local_cmd(

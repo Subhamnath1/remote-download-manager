@@ -297,3 +297,26 @@ async def test_service_pause_all_and_resume_all_include_gdown(tmp_path: Path) ->
         await service.cancel(task.gid)
 
     await rpc.aclose()
+
+
+def test_gdown_quota_error_extraction_and_cookies_management(tmp_path: Path, monkeypatch) -> None:
+    from collections import deque
+
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    logs = deque([
+        "Failed to retrieve file url:",
+        "Too many users have viewed or downloaded this file recently. Please",
+        "but Gdown can't. Please check connections and permissions.",
+    ])
+    err = GDownRunner._extract_error_from_logs(logs)
+    assert err is not None
+    assert "24h anonymous quota exceeded" in err
+
+    assert GDownRunner.has_auth_cookies() is False
+    saved = GDownRunner.save_cookies(".google.com\tTRUE\t/\tTRUE\t0\tSID\tabc123")
+    assert saved["ok"] is True
+    assert saved["has_auth"] is True
+    assert GDownRunner.has_auth_cookies() is True
+    cleared = GDownRunner.clear_cookies()
+    assert cleared["cleared"] is True
+    assert GDownRunner.has_auth_cookies() is False
