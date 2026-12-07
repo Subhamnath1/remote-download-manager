@@ -747,6 +747,19 @@ export function renderLiveViewHtml(opts: {
                 <option value="size">Sort: Size</option>
                 <option value="name">Sort: Name</option>
               </select>
+              <select class="select" id="quickPbarSelect" title="Progress Bar Design" style="padding:6px 10px;">
+                <option value="neon-flow">Bar: Neon Flow</option>
+                <option value="segmented">Bar: LED Blocks</option>
+                <option value="striped">Bar: Striped</option>
+                <option value="cyber-notch">Bar: Cyber Notch</option>
+                <option value="liquid-wave">Bar: Liquid Wave</option>
+                <option value="minimal-rail">Bar: Minimal Rail</option>
+              </select>
+              <select class="select" id="quickSizeFmtSelect" title="Download Size Format" style="padding:6px 10px;">
+                <option value="auto">Size: 1.45 GB</option>
+                <option value="gb_mb">Size: 1 GB 460 MB</option>
+                <option value="mb_only">Size: 1484 MB</option>
+              </select>
               <button class="btn sm" id="toggleTaskViewBtn"><span data-ico="grid"></span> Table</button>
               <button class="btn sm" id="selectAllTasksBtn"><span data-ico="check"></span> Select</button>
             </div>
@@ -1327,7 +1340,9 @@ function applyPrefs() {
   const pm = document.getElementById("prefMotion"); if (pm) pm.value = prefs.motion;
   const pr = document.getElementById("prefRadius"); if (pr) pr.value = prefs.radius || "rounded";
   const pp = document.getElementById("prefPbarStyle"); if (pp) pp.value = prefs.pbarStyle || "neon-flow";
+  const qpp = document.getElementById("quickPbarSelect"); if (qpp) qpp.value = prefs.pbarStyle || "neon-flow";
   const psf = document.getElementById("prefSizeFormat"); if (psf) psf.value = prefs.sizeFormat || "auto";
+  const qsf = document.getElementById("quickSizeFmtSelect"); if (qsf) qsf.value = prefs.sizeFormat || "auto";
   const ps = document.getElementById("prefScale"); if (ps) ps.value = String(prefs.scale || 100);
   const sl = document.getElementById("scaleValLbl"); if (sl) sl.textContent = (prefs.scale || 100) + "%";
   const gb = document.getElementById("toggleGlassBtn"); if (gb) gb.textContent = "Glass: " + (prefs.glass === false ? "OFF" : "ON");
@@ -2732,7 +2747,9 @@ document.getElementById("prefDensity")?.addEventListener("change", (e) => { pref
 document.getElementById("prefMotion")?.addEventListener("change", (e) => { prefs.motion = e.target.value; applyPrefs(); });
 document.getElementById("prefRadius")?.addEventListener("change", (e) => { prefs.radius = e.target.value; applyPrefs(); });
 document.getElementById("prefPbarStyle")?.addEventListener("change", (e) => { prefs.pbarStyle = e.target.value; applyPrefs(); toast("Progress style: " + prefs.pbarStyle); });
+document.getElementById("quickPbarSelect")?.addEventListener("change", (e) => { prefs.pbarStyle = e.target.value; applyPrefs(); toast("Progress style: " + prefs.pbarStyle); });
 document.getElementById("prefSizeFormat")?.addEventListener("change", (e) => { prefs.sizeFormat = e.target.value; applyPrefs(); render(false); toast("Size format: " + prefs.sizeFormat); });
+document.getElementById("quickSizeFmtSelect")?.addEventListener("change", (e) => { prefs.sizeFormat = e.target.value; applyPrefs(); render(false); toast("Size format: " + prefs.sizeFormat); });
 document.getElementById("prefScale")?.addEventListener("input", (e) => { prefs.scale = Number(e.target.value); applyPrefs(); });
 document.getElementById("toggleGlassBtn")?.addEventListener("click", () => { prefs.glass = prefs.glass === false; applyPrefs(); });
 document.getElementById("toggleGridBtn")?.addEventListener("click", () => { prefs.grid = prefs.grid === false; applyPrefs(); });
