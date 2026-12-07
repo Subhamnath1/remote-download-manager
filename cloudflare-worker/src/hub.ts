@@ -24,6 +24,7 @@ import {
 import {
   extractUrls,
   isValidDeviceId,
+  normalizeGoogleDriveInput,
   parseCallbackData,
 } from "./router_utils.js";
 import {
@@ -525,19 +526,6 @@ export class DeviceHub extends DurableObject<Env> {
     this.ensureSchema();
     const tags = this.ctx.getTags(ws);
     if (tags.includes("live-viewer")) {
-      const rawViewer = typeof message === "string" ? message : new TextDecoder().decode(message);
-      try {
-        const vp = JSON.parse(rawViewer) as { type?: string; device_id?: string };
-        if ((vp.type === "pty_input" || vp.type === "pty_resize") && vp.device_id) {
-          const devSockets = this.getOpenDeviceSockets(vp.device_id);
-          if (devSockets[0]) {
-            safeWebSocketSend(devSockets[0], rawViewer);
-          }
-          return;
-        }
-      } catch {
-        // Not JSON or ping — fall through to live state sync
-      }
       this.notifyDevicesLiveMode(true, 45);
       safeWebSocketSend(ws, JSON.stringify(this.getLiveStatePayload()));
       return;
@@ -593,13 +581,6 @@ export class DeviceHub extends DurableObject<Env> {
             ttl_seconds: 45,
           } satisfies HubOutboundCommand),
         );
-      }
-      return;
-    }
-
-    if (parsed.type === "pty_output" || parsed.type === "pty_exit") {
-      for (const viewer of getActiveDeviceSockets(this.ctx.getWebSockets("live-viewer"))) {
-        safeWebSocketSend(viewer, raw);
       }
       return;
     }
@@ -1044,7 +1025,7 @@ export class DeviceHub extends DurableObject<Env> {
       await this.telegram.sendMessage(
         msg.chat.id,
         "🌐 <b>Cloudflare Multi-Device Download &amp; Device Hub</b>\n\n" +
-          "<b>Downloads:</b> /menu, /devices, /status, /list, /add <code>url | name</code>, /pauseall, /resumeall, /clean, /history, /limit <code>gid 2M</code>, /speedlimit <code>5M</code>, /maxdl <code>3</code>, /top <code>gid</code>, /mirror <code>gid url</code>, /info <code>gid</code>, /savesession\n\n" +
+          "<b>Downloads:</b> /menu, /devices, /status, /list, /add <code>url | name</code>, /gdownload <code>gdrive_link | name</code>, /pauseall, /resumeall, /clean, /history, /limit <code>gid 2M</code>, /speedlimit <code>5M</code>, /maxdl <code>3</code>, /top <code>gid</code>, /mirror <code>gid url</code>, /info <code>gid</code>, /savesession\n\n" +
           "<b>Wi-Fi &amp; Network:</b> /wifi, /wifiscan, /wificonnect <code>ssid [pw]</code>, /wifion, /wifioff, /speedtest, /ping <code>[host]</code>, /ip, /dns <code>domain</code>, /probe <code>url</code>, /netstats\n\n" +
           "<b>Storage Sorter:</b> /storage, /files <code>[size|date|name]</code>, /largest, /oldfiles <code>[days]</code>, /orphans, /find <code>query</code>, /del <code>file</code>, /rename <code>old | new</code>, /mkdir <code>dir</code>, /move <code>file | dir</code>, /hash <code>file</code>\n\n" +
           "<b>Device &amp; Power:</b> /sysinfo, /battery, /screenshot, /sh <code>[@dev] [-t 120] cmd</code>, /sh_all <code>cmd</code>, /sh_bg <code>cmd</code>, /sh_jobs, /sh_kill <code>id</code>, /sh_reset, /getfile <code>path</code>, /clipget, /clipset <code>text</code>, /wakelock <code>on|off</code>, /locate, /procs, /logs <code>[bot|aria2|supervisor]</code>, /ssh <code>start|stop|status</code>, /update <code>[device_id|all]</code>\n\n" +
@@ -1146,6 +1127,41 @@ export class DeviceHub extends DurableObject<Env> {
         });
         if (!res.ok || !res.task) {
           await this.telegram.sendMessage(msg.chat.id, `❌ Failed: <code>${escapeHtml(res.error || "Unknown")}</code>`);
+        } else {
+          await this.spawnTaskCard(msg.chat.id, devId, res.task);
+        }
+      } catch (err) {
+        await this.telegram.sendMessage(
+          msg.chat.id,
+          `❌ Error talking to <code>${escapeHtml(devId)}</code>: <code>${escapeHtml(err instanceof Error ? err.message : String(err))}</code>`,
+        );
+      }
+      return;
+    }
+
+    if (cmd === "/gdownload" || cmd === "/gd") {
+      const [rawDrive, customName] = argText.split("|").map((s) => s.trim());
+      const driveUrl = normalizeGoogleDriveInput(rawDrive || "");
+      if (!driveUrl) {
+        await this.telegram.sendMessage(
+          msg.chat.id,
+          "📥 <b>Google Drive Download (Public File)</b>\n\n" +
+            "Usage: <code>/gdownload &lt;google_drive_link_or_id&gt; [| custom_name]</code>\n\n" +
+            "Supported links:\n" +
+            "• <code>https://drive.google.com/file/d/&lt;id&gt;/view?usp=sharing</code>\n" +
+            "• <code>https://drive.google.com/open?id=&lt;id&gt;</code>\n" +
+            "• <code>https://docs.google.com/document/d/&lt;id&gt;/edit</code>\n" +
+            "• Or just paste the bare Drive File ID",
+        );
+        return;
+      }
+      try {
+        const res = await this.sendRpc(devId, "queue_download", {
+          url: driveUrl,
+          ...(customName ? { filename: customName } : {}),
+        });
+        if (!res.ok || !res.task) {
+          await this.telegram.sendMessage(msg.chat.id, `❌ Google Drive download failed: <code>${escapeHtml(res.error || "Unknown")}</code>`);
         } else {
           await this.spawnTaskCard(msg.chat.id, devId, res.task);
         }

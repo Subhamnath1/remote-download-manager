@@ -10,6 +10,7 @@ export const BOT_COMMANDS: TelegramBotCommand[] = [
   { command: "status", description: "🖥 Engine speed, queue & free space" },
   { command: "list", description: "📋 Active & paused download cards" },
   { command: "add", description: "➕ Queue URL with optional | filename" },
+  { command: "gdownload", description: "📥 Download public Google Drive file (<link> [| name])" },
   { command: "pauseall", description: "⏸ Pause all downloads" },
   { command: "resumeall", description: "▶ Resume all paused downloads" },
   { command: "clean", description: "🧹 Purge stopped history" },

@@ -16,6 +16,7 @@ from bot.ui.keyboards import build_task_keyboard
 from bot.ui.renderer import render_status_overview, render_task_card
 from config.settings import PROJECT_ROOT
 from core.exceptions import DownloadManagerError
+from core.link_resolver import LinkResolver
 
 if TYPE_CHECKING:
     from bot.app import BotContext
@@ -39,6 +40,7 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "<b>Commands:</b>\n"
         "• /status — Engine health, speeds, and Android storage free space\n"
         "• /list — Show all tasks and attach live cards\n"
+        "• /gdownload — Download a public Google Drive file link or ID\n"
         "• /pauseall — Pause all active downloads\n"
         "• /resumeall — Resume all paused downloads\n"
         "• /clean — Clear stopped/completed history from aria2 memory\n"
@@ -227,12 +229,63 @@ async def cmd_update(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     context.application.stop_running()
 
 
+async def cmd_gdownload(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Queue a public Google Drive file link (or bare Drive ID) for download."""
+    message = update.effective_message
+    chat = update.effective_chat
+    if not message or not chat:
+        return
+
+    raw_args = " ".join(context.args or []).strip()
+    if not raw_args:
+        await message.reply_text(
+            "📥 <b>Google Drive Download (Public File)</b>\n\n"
+            "Usage: <code>/gdownload &lt;google_drive_link_or_id&gt; [| custom_name]</code>\n\n"
+            "Example:\n<code>/gdownload https://drive.google.com/file/d/1AbCdEf.../view?usp=sharing</code>",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    parts = [p.strip() for p in raw_args.split("|", 1)]
+    raw_input = parts[0]
+    custom_name = parts[1] if len(parts) > 1 and parts[1] else None
+
+    app_ctx = _ctx(context)
+    try:
+        normalized_url = LinkResolver.normalize_google_drive_input(raw_input)
+        task = await app_ctx.service.add_download(normalized_url, custom_filename=custom_name)
+    except DownloadManagerError as exc:
+        await message.reply_text(
+            f"❌ Google Drive download failed: <code>{html.escape(str(exc))}</code>",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    text, content_hash = render_task_card(task)
+    sent = await message.reply_text(
+        text,
+        parse_mode=ParseMode.HTML,
+        reply_markup=build_task_keyboard(task),
+    )
+    app_ctx.store.upsert_card(
+        gid=task.gid,
+        chat_id=chat.id,
+        message_id=sent.message_id,
+        status=task.status.value,
+        completed_bytes=task.completed_length,
+        rendered_hash=content_hash,
+    )
+    app_ctx.poller.wake()
+
+
 def register_command_handlers(app: Application) -> None:
     """Register all slash command handlers on the Telegram application."""
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("help", cmd_start))
     app.add_handler(CommandHandler("status", cmd_status))
     app.add_handler(CommandHandler("list", cmd_list))
+    app.add_handler(CommandHandler("gdownload", cmd_gdownload))
+    app.add_handler(CommandHandler("gd", cmd_gdownload))
     app.add_handler(CommandHandler("pauseall", cmd_pauseall))
     app.add_handler(CommandHandler("resumeall", cmd_resumeall))
     app.add_handler(CommandHandler("clean", cmd_clean))

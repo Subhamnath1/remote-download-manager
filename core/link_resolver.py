@@ -16,15 +16,25 @@ _SUPPORTED_SCHEMES = {"http", "https", "ftp", "magnet"}
 _URL_LINE_RE = re.compile(r"(?:https?://|ftp://|magnet:\?)[^\s<>\"']+", re.IGNORECASE)
 
 _GDRIVE_FILE_RE = re.compile(
-    r"^/file/d/(?P<file_id>[A-Za-z0-9_-]{10,})(?:/|$)",
+    r"^/(?:file(?:/u/\d+)?/d/|d/)(?P<file_id>[A-Za-z0-9_-]{10,})(?:/|$)",
+    re.IGNORECASE,
+)
+_GDRIVE_DOCS_RE = re.compile(
+    r"^/(?P<kind>document|spreadsheets|presentation)(?:/u/\d+)?/d/(?P<file_id>[A-Za-z0-9_-]{10,})(?:/|$)",
+    re.IGNORECASE,
+)
+_GDRIVE_FOLDER_RE = re.compile(
+    r"^/drive(?:/u/\d+)?/folders/(?P<folder_id>[A-Za-z0-9_-]{10,})(?:/|$)",
     re.IGNORECASE,
 )
 _GDRIVE_ACTION_RE = re.compile(
     r'action=["\'](?P<action>https://drive\.usercontent\.google\.com/download[^"\']*)["\']',
     re.IGNORECASE,
 )
-_GDRIVE_INPUT_RE = re.compile(
-    r'<input[^>]+type=["\']hidden["\'][^>]+name=["\'](?P<name>[^"\']+)["\'][^>]+value=["\'](?P<value>[^"\']*)["\']',
+_INPUT_TAG_RE = re.compile(r"<input\b[^>]*>", re.IGNORECASE)
+_ATTR_RE = re.compile(r"""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+_GDRIVE_HTML_NAME_RE = re.compile(
+    r'class=["\']uc-name-size["\'][^>]*>\s*<a[^>]*>(?P<name>[^<]+)</a>',
     re.IGNORECASE,
 )
 _CONTENT_DISP_RE = re.compile(
@@ -72,12 +82,38 @@ class LinkResolver:
         return candidate
 
     @staticmethod
+    def normalize_google_drive_input(raw_input: str) -> str:
+        """Accept either a Google Drive URL or a bare Drive file ID and return a URL."""
+        cleaned = raw_input.strip()
+        if not cleaned:
+            raise InvalidLinkError("Empty Google Drive link or file ID.")
+        if re.fullmatch(r"[A-Za-z0-9_-]{15,}", cleaned):
+            return f"https://drive.google.com/file/d/{cleaned}/view"
+        return cleaned
+
+    @staticmethod
+    def extract_google_drive_docs_export(url: str) -> tuple[str, str] | None:
+        """Return (kind, file_id) for Google Docs/Sheets/Slides links."""
+        parsed = urlparse(url)
+        if parsed.netloc.lower() != "docs.google.com":
+            return None
+        match = _GDRIVE_DOCS_RE.match(parsed.path)
+        if not match:
+            return None
+        return match.group("kind").lower(), match.group("file_id")
+
+    @staticmethod
     def extract_google_drive_id(url: str) -> str | None:
         """Extract a Google Drive file ID from common share/download URL formats."""
         parsed = urlparse(url)
         host = parsed.netloc.lower()
         if host not in {"drive.google.com", "docs.google.com", "drive.usercontent.google.com"}:
             return None
+
+        if _GDRIVE_FOLDER_RE.match(parsed.path):
+            raise InvalidLinkError(
+                "Google Drive folder links are not supported. Share a single file link instead."
+            )
 
         match = _GDRIVE_FILE_RE.match(parsed.path)
         if match:
@@ -100,6 +136,18 @@ class LinkResolver:
         if validated.lower().startswith("magnet:"):
             return ResolvedLink(url=validated, original_url=raw_url)
 
+        docs_export = self.extract_google_drive_docs_export(validated)
+        if docs_export:
+            kind, file_id = docs_export
+            export_map = {
+                "document": ("pdf", f"google-doc-{file_id[:8]}.pdf"),
+                "spreadsheets": ("xlsx", f"google-sheet-{file_id[:8]}.xlsx"),
+                "presentation": ("pptx", f"google-slides-{file_id[:8]}.pptx"),
+            }
+            fmt, default_name = export_map[kind]
+            export_url = f"https://docs.google.com/{kind}/d/{file_id}/export?format={fmt}"
+            return ResolvedLink(url=export_url, original_url=raw_url, filename=default_name)
+
         drive_id = self.extract_google_drive_id(validated)
         if drive_id:
             return await self._resolve_google_drive(drive_id, original_url=raw_url)
@@ -120,6 +168,13 @@ class LinkResolver:
                 headers=headers,
             ) as client:
                 async with client.stream("GET", candidate_url) as response:
+                    if response.status_code == 404:
+                        raise InvalidLinkError("Google Drive file not found (404).")
+                    if response.status_code in {401, 403}:
+                        raise InvalidLinkError(
+                            "Google Drive file is private or access denied. Set sharing to 'Anyone with the link'."
+                        )
+
                     content_type = response.headers.get("content-type", "").lower()
                     filename = self._parse_content_disposition(
                         response.headers.get("content-disposition", "")
@@ -135,6 +190,12 @@ class LinkResolver:
                     # Read small HTML interstitial page to extract confirm form fields
                     body_bytes = await response.aread()
                     body_text = body_bytes[:262_144].decode("utf-8", errors="ignore")
+                    if self._looks_like_gdrive_access_error(body_text):
+                        raise InvalidLinkError(
+                            "Google Drive file is not public ('Anyone with the link' required)."
+                        )
+                    if not filename:
+                        filename = self._extract_gdrive_html_filename(body_text)
                     resolved_url = self._extract_gdrive_confirm_url(body_text, file_id)
                     return ResolvedLink(
                         url=resolved_url,
@@ -144,6 +205,31 @@ class LinkResolver:
         except httpx.HTTPError:
             # Fall back to standard direct-download URL if pre-flight probe fails
             return ResolvedLink(url=candidate_url, original_url=original_url)
+
+    @staticmethod
+    def _looks_like_gdrive_access_error(page_html: str) -> bool:
+        """Detect Google Drive login/permission/missing-file HTML pages."""
+        if _GDRIVE_ACTION_RE.search(page_html):
+            return False
+        lowered = page_html.lower()
+        return any(
+            marker in lowered
+            for marker in (
+                "you need access",
+                "request access",
+                "sorry, the file you have requested does not exist",
+                "accounts.google.com/servicelogin",
+            )
+        )
+
+    @staticmethod
+    def _extract_gdrive_html_filename(page_html: str) -> str | None:
+        """Extract filename from Google Drive's virus-scan warning HTML if present."""
+        match = _GDRIVE_HTML_NAME_RE.search(page_html)
+        if not match:
+            return None
+        name = html.unescape(match.group("name")).strip()
+        return name.replace("/", "_").replace("\\", "_") or None
 
     @staticmethod
     def _extract_gdrive_confirm_url(page_html: str, file_id: str) -> str:
@@ -156,8 +242,14 @@ class LinkResolver:
         )
 
         params: dict[str, str] = {}
-        for match in _GDRIVE_INPUT_RE.finditer(page_html):
-            params[match.group("name")] = html.unescape(match.group("value"))
+        for tag_match in _INPUT_TAG_RE.finditer(page_html):
+            attrs: dict[str, str] = {}
+            for attr_match in _ATTR_RE.finditer(tag_match.group(0)):
+                key = attr_match.group(1).lower()
+                val = attr_match.group(2) if attr_match.group(2) is not None else (attr_match.group(3) or "")
+                attrs[key] = html.unescape(val)
+            if attrs.get("type", "").lower() == "hidden" and attrs.get("name"):
+                params[attrs["name"]] = attrs.get("value", "")
 
         if "id" not in params:
             params["id"] = file_id

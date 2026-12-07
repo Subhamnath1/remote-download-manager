@@ -65,6 +65,7 @@ async def _post_init(application: Application) -> None:
                 BotCommand("start", "Welcome & overview"),
                 BotCommand("status", "Engine speed & storage free"),
                 BotCommand("list", "Active & paused download cards"),
+                BotCommand("gdownload", "Download public Google Drive link"),
                 BotCommand("wifi", "Current Wi-Fi signal & SSID"),
                 BotCommand("wifiscan", "Scan nearby Wi-Fi networks"),
                 BotCommand("speedtest", "Run live download/upload speedtest"),

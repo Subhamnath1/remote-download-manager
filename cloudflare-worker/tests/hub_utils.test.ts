@@ -16,6 +16,7 @@ import {
   encodeTaskCallback,
   extractUrls,
   isValidDeviceId,
+  normalizeGoogleDriveInput,
   parseCallbackData,
 } from "../src/router_utils.js";
 import {
@@ -292,7 +293,7 @@ test("rebuilt Live View UI has valid inline JS, fonts, motion modes, responsive 
   assert.match(html, /wt-window/);
   assert.match(html, /createTermTab/);
   assert.match(html, /ansiToHtml/);
-  assert.match(html, /openPtyForTab/);
+  assert.match(html, /getAutocompleteMatch/);
   assert.match(html, /openCmdPalette/);
   assert.match(html, /cwd: tab\.cwd \|\| "~"/);
 
@@ -503,12 +504,23 @@ test("Nexus v5 UI executes cleanly in mock DOM, keeps fleet order deterministic,
   assert.match(html, /view-active/);
   assert.match(html, /activeSpark/);
   assert.match(html, /activeFocusList/);
-  assert.match(html, /wtXtermHost/);
-  assert.match(html, /wtKeybar/);
-  assert.match(html, /pty_open/);
-  assert.match(html, /pty_input/);
-  assert.match(html, /pty_resize/);
-  assert.match(html, /xterm\.min\.js/);
+  assert.match(html, /serverConsoleCard/);
+  assert.match(html, /shell_bg_logs/);
+  assert.match(html, /shell_bg_kill/);
+  assert.match(html, /quickGDownloadBtn/);
+});
+
+test("normalizeGoogleDriveInput supports Drive share URLs and bare file IDs", () => {
+  assert.equal(
+    normalizeGoogleDriveInput("1AbCdEfGhIjKlMnOpQrStUvWxYz"),
+    "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view"
+  );
+  assert.equal(
+    normalizeGoogleDriveInput("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrSt/view?usp=sharing"),
+    "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrSt/view?usp=sharing"
+  );
+  assert.equal(normalizeGoogleDriveInput("https://example.com/file.zip"), null);
+  assert.ok(BOT_COMMANDS.some((c) => c.command === "gdownload"));
 });
 
 

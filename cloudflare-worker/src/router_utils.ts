@@ -39,6 +39,30 @@ export function extractUrls(text: string): string[] {
   return out;
 }
 
+const GDRIVE_ID_REGEX = /^[A-Za-z0-9_-]{15,}$/;
+const GDRIVE_HOSTS = new Set(["drive.google.com", "docs.google.com", "drive.usercontent.google.com"]);
+
+/** Normalize a Google Drive share URL or bare file ID into a downloadable Drive URL. */
+export function normalizeGoogleDriveInput(rawInput: string): string | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+  if (GDRIVE_ID_REGEX.test(trimmed)) {
+    return `https://drive.google.com/file/d/${trimmed}/view`;
+  }
+  const urls = extractUrls(trimmed);
+  for (const url of urls) {
+    try {
+      const parsed = new URL(url);
+      if (GDRIVE_HOSTS.has(parsed.hostname.toLowerCase())) {
+        return url;
+      }
+    } catch {
+      // Ignore malformed URL candidates
+    }
+  }
+  return null;
+}
+
 export function encodeTaskCallback(
   action: TaskCallbackAction,
   deviceId: string,

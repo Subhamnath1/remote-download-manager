@@ -40,15 +40,41 @@ def test_gdrive_confirm_form_extraction() -> None:
     sample_html = (
         '<form id="download-form" action="https://drive.usercontent.google.com/download" method="get">'
         '<input type="hidden" name="id" value="FILE1234567890">'
-        '<input type="hidden" name="export" value="download">'
-        '<input type="hidden" name="confirm" value="t">'
+        '<input name="export" value="download" type="hidden">'
+        '<input value="t" name="confirm" type="hidden">'
         '<input type="hidden" name="uuid" value="abc-uuid-123">'
         "</form>"
+        '<span class="uc-name-size"><a href="/open?id=FILE1234567890">archive_2026.zip</a> (2.1G)</span>'
     )
     resolved = LinkResolver._extract_gdrive_confirm_url(sample_html, "FILE1234567890")
     assert "drive.usercontent.google.com/download" in resolved
     assert "uuid=abc-uuid-123" in resolved
     assert "confirm=t" in resolved
+    assert "export=download" in resolved
+    assert LinkResolver._extract_gdrive_html_filename(sample_html) == "archive_2026.zip"
+
+
+def test_gdrive_variants_folder_rejection_and_bare_id() -> None:
+    assert (
+        LinkResolver.extract_google_drive_id(
+            "https://drive.google.com/file/u/0/d/1AbCdEfGhIjKlMnOpQrSt/view?usp=sharing"
+        )
+        == "1AbCdEfGhIjKlMnOpQrSt"
+    )
+    assert (
+        LinkResolver.normalize_google_drive_input("1AbCdEfGhIjKlMnOpQrSt")
+        == "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrSt/view"
+    )
+    assert LinkResolver.extract_google_drive_docs_export(
+        "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrSt/edit"
+    ) == ("document", "1AbCdEfGhIjKlMnOpQrSt")
+
+    with pytest.raises(InvalidLinkError):
+        LinkResolver.extract_google_drive_id(
+            "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrSt"
+        )
+
+    assert LinkResolver._looks_like_gdrive_access_error("<html>You need access to view this file</html>") is True
 
 
 async def test_rpc_client_injects_token_and_maps_errors() -> None:
