@@ -64,15 +64,31 @@ export class DeviceHub extends DurableObject<Env> {
   private readonly pendingRpcs = new Map<string, PendingRpc>();
   private readonly telegram: TelegramClient;
   private schemaReady = false;
+  private sqlWriteDisabled = false;
+  private memDevices = new Map<string, StoredDevice>();
+  private memSnapshots = new Map<string, DownloadTaskDTO[]>();
+  private memMeta = new Map<string, string>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.telegram = new TelegramClient(env.TELEGRAM_BOT_TOKEN);
   }
 
+  private safeSqlExec(query: string, ...bindings: unknown[]): ReturnType<SqlStorage["exec"]> | null {
+    try {
+      return this.ctx.storage.sql.exec(query, ...bindings);
+    } catch (err) {
+      const msg = String(err).toLowerCase();
+      if (msg.includes("rows written") || msg.includes("free tier") || msg.includes("quota")) {
+        this.sqlWriteDisabled = true;
+      }
+      return null;
+    }
+  }
+
   private ensureSchema(): void {
     if (this.schemaReady) return;
-    this.ctx.storage.sql.exec(`
+    this.safeSqlExec(`
       CREATE TABLE IF NOT EXISTS devices (
         device_id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -156,7 +172,9 @@ export class DeviceHub extends DurableObject<Env> {
   }
 
   private setMeta(key: string, value: string): void {
-    this.ctx.storage.sql.exec(
+    this.memMeta.set(key, value);
+    if (this.sqlWriteDisabled) return;
+    this.safeSqlExec(
       "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
       key,
       value,
@@ -164,10 +182,19 @@ export class DeviceHub extends DurableObject<Env> {
   }
 
   private getMeta(key: string): string | null {
-    const row = this.ctx.storage.sql
-      .exec("SELECT value FROM meta WHERE key = ?", key)
-      .toArray()[0];
-    return row ? String(row.value) : null;
+    const mem = this.memMeta.get(key);
+    if (mem !== undefined) return mem;
+    try {
+      const row = this.ctx.storage.sql
+        .exec("SELECT value FROM meta WHERE key = ?", key)
+        .toArray()[0];
+      if (row) {
+        const val = String(row.value);
+        this.memMeta.set(key, val);
+        return val;
+      }
+    } catch {}
+    return null;
   }
 
   private recordOrigin(origin: string): void {
@@ -223,26 +250,31 @@ export class DeviceHub extends DurableObject<Env> {
   } {
     const devices = this.listDevices();
     const snapshots: Record<string, DownloadTaskDTO[]> = {};
-    const rows = this.ctx.storage.sql
-      .exec("SELECT device_id, tasks_json FROM device_snapshots")
-      .toArray();
-    for (const r of rows) {
+    for (const [devId, tasks] of this.memSnapshots.entries()) {
+      snapshots[devId] = tasks;
+    }
+    if (Object.keys(snapshots).length === 0) {
       try {
-        snapshots[String(r.device_id)] = JSON.parse(String(r.tasks_json)) as DownloadTaskDTO[];
-      } catch {
-        snapshots[String(r.device_id)] = [];
-      }
+        const rows = this.ctx.storage.sql
+          .exec("SELECT device_id, tasks_json FROM device_snapshots")
+          .toArray();
+        for (const r of rows) {
+          try {
+            const parsed = JSON.parse(String(r.tasks_json)) as DownloadTaskDTO[];
+            snapshots[String(r.device_id)] = parsed;
+            this.memSnapshots.set(String(r.device_id), parsed);
+          } catch {
+            snapshots[String(r.device_id)] = [];
+          }
+        }
+      } catch {}
     }
     return { devices, snapshots };
   }
 
   private saveDeviceSnapshot(deviceId: string, tasks: DownloadTaskDTO[]): void {
-    this.ctx.storage.sql.exec(
-      "INSERT OR REPLACE INTO device_snapshots (device_id, tasks_json, updated_at) VALUES (?, ?, ?)",
-      deviceId,
-      JSON.stringify(tasks),
-      Date.now(),
-    );
+    // Keep live task snapshots in DO RAM so 2s heartbeats cost 0 SQLite row writes
+    this.memSnapshots.set(deviceId, tasks);
   }
 
   private getOpenDeviceSockets(deviceId: string, excludeWs?: WebSocket): WebSocket[] {
@@ -302,6 +334,15 @@ export class DeviceHub extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
+    try {
+      return await this.handleFetchInner(request);
+    } catch (err) {
+      const msg = err instanceof Error ? `${err.message}\n${err.stack ?? ""}` : String(err);
+      return Response.json({ ok: false, error: msg.slice(0, 1500) }, { status: 500 });
+    }
+  }
+
+  private async handleFetchInner(request: Request): Promise<Response> {
     this.ensureSchema();
     const url = new URL(request.url);
     this.recordOrigin(url.origin);
@@ -585,7 +626,7 @@ export class DeviceHub extends DurableObject<Env> {
     }
 
     if (parsed.type === "hello" || parsed.type === "heartbeat") {
-      this.upsertDevice(parsed.device, true);
+      this.upsertDevice(parsed.device, true, parsed.type === "hello");
       this.saveDeviceSnapshot(parsed.device.device_id, parsed.tasks);
       await this.reconcileDeviceTasks(parsed.device.device_id, parsed.tasks);
       this.broadcastLiveState();
@@ -648,7 +689,11 @@ export class DeviceHub extends DurableObject<Env> {
       if (tag === "live-viewer") continue;
       const remaining = this.getOpenDeviceSockets(tag, ws);
       if (remaining.length === 0) {
-        this.ctx.storage.sql.exec("UPDATE devices SET online = 0 WHERE device_id = ?", tag);
+        const memD = this.memDevices.get(tag);
+        if (memD) memD.online = 0;
+        if (!this.sqlWriteDisabled) {
+          this.safeSqlExec("UPDATE devices SET online = 0 WHERE device_id = ?", tag);
+        }
       }
       for (const [reqId, pending] of this.pendingRpcs.entries()) {
         if (pending.deviceId !== tag) continue;
@@ -670,8 +715,24 @@ export class DeviceHub extends DurableObject<Env> {
     await this.webSocketClose(ws);
   }
 
-  private upsertDevice(dev: DeviceMetricsDTO, online: boolean): void {
-    this.ctx.storage.sql.exec(
+  private upsertDevice(dev: DeviceMetricsDTO, online: boolean, persistSql = false): void {
+    const stored: StoredDevice = {
+      device_id: dev.device_id,
+      name: dev.name,
+      platform: dev.platform,
+      last_seen: Date.now(),
+      online: online ? 1 : 0,
+      aria2_version: dev.aria2_version,
+      free_bytes: dev.free_bytes,
+      total_bytes: dev.total_bytes,
+      download_speed: dev.download_speed,
+      num_active: dev.num_active,
+      num_waiting: dev.num_waiting,
+      gdown_available: dev.gdown_available ? 1 : 0,
+    };
+    this.memDevices.set(dev.device_id, stored);
+    if (!persistSql || this.sqlWriteDisabled) return;
+    this.safeSqlExec(
       `INSERT INTO devices (
          device_id, name, platform, last_seen, online, aria2_version,
          free_bytes, total_bytes, download_speed, num_active, num_waiting, gdown_available
@@ -688,52 +749,53 @@ export class DeviceHub extends DurableObject<Env> {
          num_active = excluded.num_active,
          num_waiting = excluded.num_waiting,
          gdown_available = excluded.gdown_available`,
-      dev.device_id,
-      dev.name,
-      dev.platform,
-      Date.now(),
-      online ? 1 : 0,
-      dev.aria2_version,
-      dev.free_bytes,
-      dev.total_bytes,
-      dev.download_speed,
-      dev.num_active,
-      dev.num_waiting,
-      dev.gdown_available ? 1 : 0,
+      stored.device_id,
+      stored.name,
+      stored.platform,
+      stored.last_seen,
+      stored.online,
+      stored.aria2_version,
+      stored.free_bytes,
+      stored.total_bytes,
+      stored.download_speed,
+      stored.num_active,
+      stored.num_waiting,
+      stored.gdown_available ?? 0,
     );
   }
 
   private listDevices(): StoredDevice[] {
-    const socketsOpen = new Set<string>();
-    for (const row of this.ctx.storage.sql.exec("SELECT device_id, online FROM devices")) {
-      const id = String(row.device_id);
-      const isOpen = this.getOpenDeviceSockets(id).length > 0;
-      if (isOpen) {
-        socketsOpen.add(id);
-      } else if (Number(row.online) === 1) {
-        this.ctx.storage.sql.exec("UPDATE devices SET online = 0 WHERE device_id = ?", id);
-      }
+    if (this.memDevices.size === 0) {
+      try {
+        const rows = this.ctx.storage.sql
+          .exec("SELECT * FROM devices ORDER BY online DESC, name ASC, device_id ASC")
+          .toArray();
+        for (const r of rows) {
+          const id = String(r.device_id);
+          this.memDevices.set(id, {
+            device_id: id,
+            name: String(r.name),
+            platform: String(r.platform),
+            last_seen: Number(r.last_seen),
+            online: Number(r.online),
+            aria2_version: String(r.aria2_version),
+            free_bytes: Number(r.free_bytes),
+            total_bytes: Number(r.total_bytes),
+            download_speed: Number(r.download_speed),
+            num_active: Number(r.num_active),
+            num_waiting: Number(r.num_waiting),
+            gdown_available: Number(r.gdown_available ?? 0),
+          });
+        }
+      } catch {}
     }
-    const rows = this.ctx.storage.sql
-      .exec("SELECT * FROM devices ORDER BY online DESC, name ASC, device_id ASC")
-      .toArray();
-    return rows.map((r) => {
-      const id = String(r.device_id);
-      return {
-        device_id: id,
-        name: String(r.name),
-        platform: String(r.platform),
-        last_seen: Number(r.last_seen),
-        online: socketsOpen.has(id) ? 1 : 0,
-        aria2_version: String(r.aria2_version),
-        free_bytes: Number(r.free_bytes),
-        total_bytes: Number(r.total_bytes),
-        download_speed: Number(r.download_speed),
-        num_active: Number(r.num_active),
-        num_waiting: Number(r.num_waiting),
-        gdown_available: Number(r.gdown_available ?? 0),
-      };
-    });
+    const out: StoredDevice[] = [];
+    for (const d of this.memDevices.values()) {
+      const isOpen = this.getOpenDeviceSockets(d.device_id).length > 0;
+      out.push({ ...d, online: isOpen ? 1 : 0 });
+    }
+    out.sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name) || a.device_id.localeCompare(b.device_id));
+    return out;
   }
 
   private resolveTargetDevice(userId: number, explicitId?: string): StoredDevice | null {
@@ -890,25 +952,27 @@ export class DeviceHub extends DurableObject<Env> {
         }
       }
 
-      this.ctx.storage.sql.exec(
-        `UPDATE tasks SET filename = ?, status = ?, total_length = ?, completed_length = ?,
-           download_speed = ?, connections = ?, dir_path = ?, file_path = ?, error_message = ?,
-           last_rendered_hash = ?, last_edit_ts = ?, updated_at = ?
-         WHERE task_key = ?`,
-        task.filename,
-        task.status,
-        task.total_length,
-        task.completed_length,
-        task.download_speed,
-        task.connections,
-        task.dir_path,
-        task.file_path,
-        task.error_message ?? null,
-        nextHash,
-        nextEditTs,
-        now,
-        card.task_key,
-      );
+      if (!this.sqlWriteDisabled && (rendered.hash !== card.last_rendered_hash || statusChanged || isTerminal)) {
+        this.safeSqlExec(
+          `UPDATE tasks SET filename = ?, status = ?, total_length = ?, completed_length = ?,
+             download_speed = ?, connections = ?, dir_path = ?, file_path = ?, error_message = ?,
+             last_rendered_hash = ?, last_edit_ts = ?, updated_at = ?
+           WHERE task_key = ?`,
+          task.filename,
+          task.status,
+          task.total_length,
+          task.completed_length,
+          task.download_speed,
+          task.connections,
+          task.dir_path,
+          task.file_path,
+          task.error_message ?? null,
+          nextHash,
+          nextEditTs,
+          now,
+          card.task_key,
+        );
+      }
     }
   }
 

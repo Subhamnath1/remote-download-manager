@@ -26,13 +26,14 @@ function extractBearerOrQueryToken(request: Request, url: URL): string {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
-    const hubId = env.DEVICE_HUB.idFromName("global-hub");
-    const hub = env.DEVICE_HUB.get(hubId);
+    try {
+      const url = new URL(request.url);
+      const hubId = env.DEVICE_HUB.idFromName("global-hub");
+      const hub = env.DEVICE_HUB.get(hubId);
 
-    if (url.pathname === "/health" && request.method === "GET") {
-      return hub.fetch(new Request(new URL("/internal/health", url.origin)));
-    }
+      if (url.pathname === "/health" && request.method === "GET") {
+        return await hub.fetch(new Request(new URL("/internal/health", url.origin)));
+      }
 
     if (
       url.pathname === "/live" ||
@@ -117,6 +118,10 @@ export default {
       return Response.json({ webhookUrl, telegram: res, menu: menuRes });
     }
 
-    return new Response("Remote Download Manager Hub (Cloudflare Workers)", { status: 200 });
+      return new Response("Remote Download Manager Hub (Cloudflare Workers)", { status: 200 });
+    } catch (err) {
+      const msg = err instanceof Error ? `${err.message}\n${err.stack ?? ""}` : String(err);
+      return Response.json({ ok: false, worker_error: msg.slice(0, 1500) }, { status: 500 });
+    }
   },
 };
