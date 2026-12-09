@@ -295,7 +295,7 @@ class DownloadService:
     ) -> tuple[list[DownloadTask], GlobalStats]:
         """Return all active, waiting/paused, and recent stopped tasks plus global stats."""
         active_raw = await self._rpc.tell_active()
-        waiting_raw = await self._rpc.tell_waiting(0, 100)
+        waiting_raw = await self._rpc.tell_waiting(0, 1000)
         stopped_raw = await self._rpc.tell_stopped(0, stopped_limit)
         stats_raw = await self._rpc.get_global_stat()
 

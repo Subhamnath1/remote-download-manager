@@ -68,6 +68,9 @@ export class DeviceHub extends DurableObject<Env> {
   private memDevices = new Map<string, StoredDevice>();
   private memSnapshots = new Map<string, DownloadTaskDTO[]>();
   private memMeta = new Map<string, string>();
+  private telegramBackoffUntil = 0;
+  private lastBroadcastTs = 0;
+  private recentEventBurst = new Map<string, { count: number; resetAt: number }>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -281,9 +284,12 @@ export class DeviceHub extends DurableObject<Env> {
     return getActiveDeviceSockets(this.ctx.getWebSockets(deviceId), excludeWs);
   }
 
-  private broadcastLiveState(): void {
+  private broadcastLiveState(force = false): void {
     const viewers = getActiveDeviceSockets(this.ctx.getWebSockets("live-viewer"));
     if (viewers.length === 0) return;
+    const now = Date.now();
+    if (!force && now - this.lastBroadcastTs < 650) return;
+    this.lastBroadcastTs = now;
     const payload = JSON.stringify(this.getLiveStatePayload());
     for (const ws of viewers) {
       safeWebSocketSend(ws, payload);
@@ -424,6 +430,14 @@ export class DeviceHub extends DurableObject<Env> {
         action?: string;
         device_id?: string;
         gid?: string;
+        gids?: string[];
+        op?: string;
+        items?: Array<{
+          url: string;
+          filename?: string;
+          engine?: string;
+          dir?: string;
+        }>;
         url?: string;
         filename?: string;
         engine?: string;
@@ -494,6 +508,62 @@ export class DeviceHub extends DurableObject<Env> {
           await this.spawnTaskCard(Number(this.env.AUTHORIZED_USER_ID), deviceId, res.task);
         }
         return Response.json({ ok: res.ok, task: res.task, error: res.error });
+      }
+      if (action === "batch_queue_download" && Array.isArray(body.items) && body.items.length > 0) {
+        const items = body.items.slice(0, 500);
+        const res = await this.sendRpc(deviceId, "batch_queue_download", { items }, 60000);
+        const queued = res.queued ?? (res.tasks?.length ?? 0);
+        const failed = res.failed ?? 0;
+        const chatId = Number(this.env.AUTHORIZED_USER_ID);
+        if (items.length <= 3 && res.tasks && res.tasks.length > 0) {
+          for (const t of res.tasks) {
+            await this.spawnTaskCard(chatId, deviceId, t);
+          }
+        } else if (queued > 0 && chatId) {
+          const liveUrl = await this.buildLiveUrl(deviceId);
+          await this.telegram.sendMessage(
+            chatId,
+            `📦 <b>Batch Queued</b> on 📱 <code>${escapeHtml(deviceId)}</code>\n` +
+              `✅ Queued: <b>${queued}</b>${failed ? ` · ❌ Failed: <b>${failed}</b>` : ""}`,
+            liveUrl
+              ? {
+                  inline_keyboard: [
+                    [{ text: "🌐 Open Live View", url: liveUrl }],
+                  ],
+                }
+              : undefined,
+          );
+        }
+        return Response.json({
+          ok: res.ok,
+          queued,
+          failed,
+          tasks: res.tasks,
+          errors: res.errors,
+          error: res.error,
+        });
+      }
+      if (action === "batch_task_action" && body.op && Array.isArray(body.gids) && body.gids.length > 0) {
+        const res = await this.sendRpc(
+          deviceId,
+          "batch_task_action",
+          {
+            op: String(body.op),
+            gids: body.gids.map(String),
+            delete_partial: Boolean(body.delete_partial),
+          },
+          30000,
+        );
+        return Response.json({
+          ok: res.ok,
+          succeeded: res.succeeded ?? 0,
+          failed: res.failed ?? 0,
+          error: res.error,
+        });
+      }
+      if (action === "purge_stopped") {
+        const res = await this.sendRpc(deviceId, "purge_stopped");
+        return Response.json({ ok: res.ok, error: res.error });
       }
       if (action === "pause" || action === "resume") {
         const res = await this.sendRpc(deviceId, action, { gid: String(body.gid ?? "") });
@@ -919,13 +989,33 @@ export class DeviceHub extends DurableObject<Env> {
   private async reconcileDeviceTasks(deviceId: string, tasks: DownloadTaskDTO[]): Promise<void> {
     const minInterval = Number(this.env.TELEGRAM_EDIT_MIN_INTERVAL_MS ?? "3000");
     const now = Date.now();
+    if (now < this.telegramBackoffUntil) return;
     const byGid = new Map(tasks.map((t) => [t.gid, t]));
 
-    const openCards = this.ctx.storage.sql
-      .exec("SELECT * FROM tasks WHERE device_id = ? AND terminal_notified = 0", deviceId)
-      .toArray() as unknown as StoredTaskCard[];
+    let openCards: StoredTaskCard[] = [];
+    try {
+      openCards = this.ctx.storage.sql
+        .exec("SELECT * FROM tasks WHERE device_id = ? AND terminal_notified = 0", deviceId)
+        .toArray() as unknown as StoredTaskCard[];
+    } catch {
+      return;
+    }
 
-    for (const card of openCards) {
+    // Prioritize terminal transitions first, and cap edits per heartbeat to avoid Telegram 429 storms
+    const sortedCards = [...openCards].sort((a, b) => {
+      const ta = byGid.get(a.gid);
+      const tb = byGid.get(b.gid);
+      const termA = ta && (ta.status === "complete" || ta.status === "error" || ta.status === "removed") ? 0 : 1;
+      const termB = tb && (tb.status === "complete" || tb.status === "error" || tb.status === "removed") ? 0 : 1;
+      if (termA !== termB) return termA - termB;
+      return (a.last_edit_ts || 0) - (b.last_edit_ts || 0);
+    });
+
+    let editsThisCycle = 0;
+    const MAX_EDITS_PER_CYCLE = 4;
+
+    for (const card of sortedCards) {
+      if (now < this.telegramBackoffUntil || editsThisCycle >= MAX_EDITS_PER_CYCLE) break;
       const task = byGid.get(card.gid);
       if (!task) continue;
 
@@ -940,6 +1030,7 @@ export class DeviceHub extends DurableObject<Env> {
       let nextEditTs = card.last_edit_ts;
 
       if (rendered.hash !== card.last_rendered_hash) {
+        editsThisCycle++;
         const res = await this.telegram.editMessageText(
           card.chat_id,
           card.message_id,
@@ -949,6 +1040,9 @@ export class DeviceHub extends DurableObject<Env> {
         if (res.ok) {
           nextHash = rendered.hash;
           nextEditTs = now;
+        } else if (res.retryAfter) {
+          this.telegramBackoffUntil = now + (res.retryAfter + 1) * 1000;
+          break;
         }
       }
 
@@ -977,29 +1071,55 @@ export class DeviceHub extends DurableObject<Env> {
   }
 
   private async handleTaskEvent(evt: Extract<AgentInboundMessage, { type: "task_event" }>): Promise<void> {
+    const now = Date.now();
     const taskKey = `${evt.device_id}:${evt.task.gid}`;
-    const card = this.ctx.storage.sql
-      .exec("SELECT * FROM tasks WHERE task_key = ?", taskKey)
-      .toArray()[0] as unknown as StoredTaskCard | undefined;
+    let card: StoredTaskCard | undefined;
+    try {
+      card = this.ctx.storage.sql
+        .exec("SELECT * FROM tasks WHERE task_key = ?", taskKey)
+        .toArray()[0] as unknown as StoredTaskCard | undefined;
+    } catch {}
 
     const chatId = card ? card.chat_id : Number(this.env.AUTHORIZED_USER_ID);
-    if (card) {
+    if (card && now >= this.telegramBackoffUntil) {
       const liveUrl = await this.buildLiveUrl(evt.device_id, evt.task.gid);
       const rendered = renderTaskCard(evt.device_id, evt.task, liveUrl);
-      await this.telegram.editMessageText(
+      const editRes = await this.telegram.editMessageText(
         card.chat_id,
         card.message_id,
         rendered.text,
         rendered.keyboard,
       );
-      if (evt.event === "completed" || evt.event === "failed") {
-        this.ctx.storage.sql.exec(
+      if (!editRes.ok && editRes.retryAfter) {
+        this.telegramBackoffUntil = now + (editRes.retryAfter + 1) * 1000;
+      }
+      if ((evt.event === "completed" || evt.event === "failed") && !this.sqlWriteDisabled) {
+        this.safeSqlExec(
           "UPDATE tasks SET status = ?, terminal_notified = 1, last_rendered_hash = ? WHERE task_key = ?",
           evt.task.status,
           rendered.hash,
           taskKey,
         );
       }
+    }
+
+    if (now < this.telegramBackoffUntil) return;
+
+    // Suppress per-task notification spam during 100+ bulk download bursts (>5 events in 15s)
+    const burstKey = `${evt.device_id}:${evt.event}`;
+    const burst = this.recentEventBurst.get(burstKey);
+    if (!burst || now >= burst.resetAt) {
+      this.recentEventBurst.set(burstKey, { count: 1, resetAt: now + 15000 });
+    } else {
+      burst.count += 1;
+      if (burst.count === 6) {
+        await this.telegram.sendMessage(
+          chatId,
+          `📦 <b>Bulk ${escapeHtml(evt.event)} burst</b> on 📱 <code>${escapeHtml(evt.device_id)}</code> — suppressing individual alerts for 15s (watch progress in Live View).`,
+        );
+        return;
+      }
+      if (burst.count > 5) return;
     }
 
     if (evt.event === "completed") {
@@ -2052,6 +2172,33 @@ export class DeviceHub extends DurableObject<Env> {
   }
 
   private async queueUrlsOnDevice(chatId: number, deviceId: string, urls: string[]): Promise<void> {
+    if (urls.length > 3) {
+      try {
+        const items = urls.slice(0, 500).map((url) => ({ url }));
+        const res = await this.sendRpc(deviceId, "batch_queue_download", { items }, 60000);
+        const queued = res.queued ?? (res.tasks?.length ?? 0);
+        const failed = res.failed ?? 0;
+        const liveUrl = await this.buildLiveUrl(deviceId);
+        await this.telegram.sendMessage(
+          chatId,
+          `📦 <b>Batch Queued</b> on 📱 <code>${escapeHtml(deviceId)}</code>\n` +
+            `✅ Queued: <b>${queued}</b>${failed ? ` · ❌ Failed: <b>${failed}</b>` : ""}\n` +
+            `<i>Individual task cards are skipped for batches &gt; 3 to prevent Telegram flood limits.</i>`,
+          liveUrl
+            ? {
+                inline_keyboard: [[{ text: "🌐 Open Live View", url: liveUrl }]],
+              }
+            : undefined,
+        );
+      } catch (err) {
+        await this.telegram.sendMessage(
+          chatId,
+          `❌ Batch queue failed on <code>${escapeHtml(deviceId)}</code>: <code>${escapeHtml(String(err))}</code>`,
+        );
+      }
+      return;
+    }
+
     for (const url of urls) {
       try {
         const res = await this.sendRpc(deviceId, "queue_download", { url });
@@ -2073,37 +2220,40 @@ export class DeviceHub extends DurableObject<Env> {
   }
 
   private async spawnTaskCard(chatId: number, deviceId: string, task: DownloadTaskDTO): Promise<void> {
+    if (!chatId || Date.now() < this.telegramBackoffUntil) return;
     const liveUrl = await this.buildLiveUrl(deviceId, task.gid);
     const rendered = renderTaskCard(deviceId, task, liveUrl);
     const sent = await this.telegram.sendMessage(chatId, rendered.text, rendered.keyboard);
     if (!sent) return;
 
     const now = Date.now();
-    this.ctx.storage.sql.exec(
-      `INSERT OR REPLACE INTO tasks (
-         task_key, device_id, gid, chat_id, message_id, filename, status,
-         total_length, completed_length, download_speed, connections,
-         dir_path, file_path, error_message, last_rendered_hash, last_edit_ts,
-         terminal_notified, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-      `${deviceId}:${task.gid}`,
-      deviceId,
-      task.gid,
-      chatId,
-      sent.message_id,
-      task.filename,
-      task.status,
-      task.total_length,
-      task.completed_length,
-      task.download_speed,
-      task.connections,
-      task.dir_path,
-      task.file_path,
-      task.error_message ?? null,
-      rendered.hash,
-      now,
-      now,
-    );
+    if (!this.sqlWriteDisabled) {
+      this.safeSqlExec(
+        `INSERT OR REPLACE INTO tasks (
+           task_key, device_id, gid, chat_id, message_id, filename, status,
+           total_length, completed_length, download_speed, connections,
+           dir_path, file_path, error_message, last_rendered_hash, last_edit_ts,
+           terminal_notified, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+        `${deviceId}:${task.gid}`,
+        deviceId,
+        task.gid,
+        chatId,
+        sent.message_id,
+        task.filename,
+        task.status,
+        task.total_length,
+        task.completed_length,
+        task.download_speed,
+        task.connections,
+        task.dir_path,
+        task.file_path,
+        task.error_message ?? null,
+        rendered.hash,
+        now,
+        now,
+      );
+    }
   }
 
   private async handlePendingLinkUpdate(

@@ -247,6 +247,32 @@ class DeviceAgent:
         }
         return device_dto, tasks
 
+    async def _queue_one_payload(self, payload: dict[str, Any]) -> DownloadTask:
+        """Queue a single download payload and register it in local tracking."""
+        raw_dir = str(payload.get("dir") or "").strip()
+        queue_kwargs: dict[str, Any] = {
+            "custom_filename": payload.get("filename"),
+        }
+        if raw_dir:
+            candidate_dir = Path(raw_dir).expanduser()
+            queue_kwargs["target_dir"] = (
+                candidate_dir
+                if candidate_dir.is_absolute()
+                else self._settings.download_dir / candidate_dir
+            )
+        if payload.get("engine"):
+            queue_kwargs["engine"] = payload.get("engine")
+        task = await self._service.queue_download(
+            str(payload["url"]),
+            **queue_kwargs,
+        )
+        self._tracked[task.gid] = _TrackedState(
+            status=task.status,
+            completed_bytes=task.completed_length,
+            last_progress_ts=time.time(),
+        )
+        return task
+
     async def handle_rpc_command(self, cmd: dict[str, Any]) -> dict[str, Any]:
         """Execute a remote RPC or tool command received from the Cloudflare Hub."""
         req_id = str(cmd.get("request_id", ""))
@@ -262,30 +288,60 @@ class DeviceAgent:
 
         try:
             if action == "queue_download":
-                raw_dir = str(payload.get("dir") or "").strip()
-                queue_kwargs: dict[str, Any] = {
-                    "custom_filename": payload.get("filename"),
-                }
-                if raw_dir:
-                    candidate_dir = Path(raw_dir).expanduser()
-                    queue_kwargs["target_dir"] = (
-                        candidate_dir
-                        if candidate_dir.is_absolute()
-                        else self._settings.download_dir / candidate_dir
-                    )
-                if payload.get("engine"):
-                    queue_kwargs["engine"] = payload.get("engine")
-                task = await self._service.queue_download(
-                    str(payload["url"]),
-                    **queue_kwargs,
-                )
-                self._tracked[task.gid] = _TrackedState(
-                    status=task.status,
-                    completed_bytes=task.completed_length,
-                    last_progress_ts=time.time(),
-                )
+                task = await self._queue_one_payload(payload)
                 self.wake()
                 base_resp["task"] = task_to_dto(task)
+
+            elif action == "batch_queue_download":
+                items = list(payload.get("items") or [])
+                queued_tasks: list[dict[str, Any]] = []
+                errors: list[dict[str, str]] = []
+                sem = asyncio.Semaphore(6)
+
+                async def _run_item(item: dict[str, Any]) -> None:
+                    async with sem:
+                        try:
+                            t = await self._queue_one_payload(item)
+                            queued_tasks.append(task_to_dto(t))
+                        except Exception as exc:
+                            errors.append({"url": str(item.get("url", "")), "error": str(exc)})
+
+                await asyncio.gather(*(_run_item(it) for it in items))
+                self.wake()
+                base_resp["queued"] = len(queued_tasks)
+                base_resp["failed"] = len(errors)
+                base_resp["tasks"] = queued_tasks
+                base_resp["errors"] = errors[:20]
+
+            elif action == "batch_task_action":
+                op = str(payload.get("op", ""))
+                gids = [str(g) for g in (payload.get("gids") or []) if g]
+                delete_partial = bool(payload.get("delete_partial", False))
+                ok_count = 0
+                fail_count = 0
+                sem = asyncio.Semaphore(8)
+
+                async def _run_op(gid: str) -> None:
+                    nonlocal ok_count, fail_count
+                    async with sem:
+                        try:
+                            if op == "pause":
+                                await self._service.pause(gid)
+                            elif op == "resume":
+                                await self._service.resume(gid)
+                            elif op in ("cancel", "delete"):
+                                await self._service.cancel(gid, delete_partial=(op == "delete" or delete_partial))
+                                self._tracked.pop(gid, None)
+                            else:
+                                raise ValueError(f"Unsupported batch op: {op}")
+                            ok_count += 1
+                        except Exception:
+                            fail_count += 1
+
+                await asyncio.gather(*(_run_op(g) for g in gids))
+                self.wake()
+                base_resp["succeeded"] = ok_count
+                base_resp["failed"] = fail_count
 
             elif action == "pause":
                 task = await self._service.pause(str(payload["gid"]))

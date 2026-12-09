@@ -79,6 +79,10 @@ export type AgentInboundMessage =
       device?: DeviceMetricsDTO;
       previous_gid?: string;
       replaced_in_place?: boolean;
+      queued?: number;
+      failed?: number;
+      succeeded?: number;
+      errors?: Array<{ url: string; error: string }>;
       data?: Record<string, unknown>;
     }
   | {
@@ -100,6 +104,8 @@ export type HubOutboundCommand =
       request_id: string;
       action:
         | "queue_download"
+        | "batch_queue_download"
+        | "batch_task_action"
         | "pause"
         | "resume"
         | "cancel"
@@ -116,6 +122,14 @@ export type HubOutboundCommand =
         engine?: string;
         dir?: string;
         gid?: string;
+        gids?: string[];
+        op?: string;
+        items?: Array<{
+          url: string;
+          filename?: string;
+          engine?: string;
+          dir?: string;
+        }>;
         delete_partial?: boolean;
         tool?: string;
         args?: Record<string, unknown>;

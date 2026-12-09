@@ -788,8 +788,15 @@ export function renderLiveViewHtml(opts: {
                 <option value="gb_mb">Size: 1 GB 460 MB</option>
                 <option value="mb_only">Size: 1484 MB</option>
               </select>
+              <select class="select" id="taskPageSizeSelect" title="Tasks per page" style="padding:6px 10px;">
+                <option value="25">25 / page</option>
+                <option value="50" selected>50 / page</option>
+                <option value="100">100 / page</option>
+                <option value="0">All</option>
+              </select>
               <button class="btn sm" id="toggleTaskViewBtn"><span data-ico="grid"></span> Table</button>
               <button class="btn sm" id="selectAllTasksBtn"><span data-ico="check"></span> Select</button>
+              <button class="btn sm" id="purgeStoppedBtn" title="Clear completed/failed history from aria2"><span data-ico="trash"></span> Clear Done</button>
             </div>
           </div>
           <div id="batchTaskBar" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
@@ -804,6 +811,14 @@ export function renderLiveViewHtml(opts: {
         </div>
 
         <div id="taskContainer" class="task-list"></div>
+        <div id="taskPagerBar" class="card" style="display:none;margin-top:10px;padding:10px 14px;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <span class="mono" id="taskPagerInfo" style="font-size:0.78rem;color:var(--text-2);">Showing 0 of 0</span>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button class="btn sm" id="taskPrevPageBtn">Prev</button>
+            <span class="mono" id="taskPageNumLbl" style="font-size:0.78rem;">Page 1 / 1</span>
+            <button class="btn sm" id="taskNextPageBtn">Next</button>
+          </div>
+        </div>
       </section>
 
       <!-- VIEW 1B: ACTIVE DOWNLOADS FOCUS (Parts, Speed Graph, Storage ONLY for current downloads) -->
@@ -1774,31 +1789,33 @@ function renderActiveFocus(activeOnlyTasks, scopedDevs) {
   }).join("");
 }
 
-/* Keyed Zero-Flicker Task Renderer + 60fps Smooth Interpolator */
+/* Keyed Zero-Flicker Task Renderer + Bounded Smooth Interpolator + Bulk Pagination */
 const taskNodes = new Map();
 const smoothAnchors = new Map();
 let smoothRafId = 0;
 let lastSmoothPaint = 0;
 let lastTaskSig = "";
 let lastTaskMode = "";
+let taskPage = 0;
+let taskPageSize = 50;
 
 function startSmoothProgressLoop() {
   if (smoothRafId || typeof requestAnimationFrame !== "function") return;
   const step = (nowMs) => {
     smoothRafId = 0;
-    if (prefs.motion === "reduced" || document.visibilityState === "hidden" || activeView !== "downloads" || smoothAnchors.size === 0) {
+    if (prefs.motion === "reduced" || document.visibilityState === "hidden" || activeView !== "downloads" || smoothAnchors.size === 0 || smoothAnchors.size > 16) {
       return;
     }
-    if (nowMs - lastSmoothPaint >= 32) {
-      const dtFrame = lastSmoothPaint ? Math.min(0.25, (nowMs - lastSmoothPaint) / 1000) : 0.032;
+    if (nowMs - lastSmoothPaint >= 48) {
+      const dtFrame = lastSmoothPaint ? Math.min(0.25, (nowMs - lastSmoothPaint) / 1000) : 0.048;
       lastSmoothPaint = nowMs;
       for (const [key, anc] of smoothAnchors.entries()) {
         const el = taskNodes.get(key);
-        if (!el || !anc || anc.tot <= 0) continue;
-        // Monotonic interpolation: catch up smoothly toward target without ever snapping backward
-        const targetNow = Math.min(anc.tot, anc.comp + anc.spd * Math.min(2.4, Math.max(0, (Date.now() - anc.ts) / 1000)));
+        if (!el || !anc || anc.tot <= 0 || taskViewMode !== "cards") continue;
+        // Strictly bounded interpolation: never drift > 2.2s ahead of last real heartbeat
+        const targetNow = Math.min(anc.tot, anc.comp + anc.spd * Math.min(2.2, Math.max(0, (Date.now() - anc.ts) / 1000)));
         if (targetNow >= anc.displayComp) {
-          anc.displayComp = Math.min(anc.tot, anc.displayComp + (targetNow - anc.displayComp) * Math.min(1, dtFrame * 6) + anc.spd * dtFrame * 0.25);
+          anc.displayComp = Math.min(anc.tot, anc.displayComp + (targetNow - anc.displayComp) * Math.min(1, dtFrame * 5) + anc.spd * dtFrame * 0.2);
           if (anc.displayComp > targetNow) anc.displayComp = targetNow;
         }
         const pct = Math.min(100, (anc.displayComp / anc.tot) * 100);
@@ -1819,6 +1836,26 @@ function startSmoothProgressLoop() {
     smoothRafId = requestAnimationFrame(step);
   };
   smoothRafId = requestAnimationFrame(step);
+}
+
+function updateTaskPager(totalCount, pageTasksLen, totalPages) {
+  const bar = document.getElementById("taskPagerBar");
+  if (!bar) return;
+  if (totalCount === 0 || (taskPageSize === 0 && totalCount <= 25)) {
+    bar.style.display = "none";
+    return;
+  }
+  bar.style.display = "flex";
+  const startIdx = taskPageSize > 0 ? taskPage * taskPageSize + 1 : 1;
+  const endIdx = taskPageSize > 0 ? Math.min(totalCount, taskPage * taskPageSize + pageTasksLen) : totalCount;
+  const info = document.getElementById("taskPagerInfo");
+  if (info) info.textContent = "Showing " + startIdx + "–" + endIdx + " of " + totalCount + " tasks";
+  const lbl = document.getElementById("taskPageNumLbl");
+  if (lbl) lbl.textContent = "Page " + (taskPage + 1) + " / " + Math.max(1, totalPages);
+  const prevBtn = document.getElementById("taskPrevPageBtn");
+  const nextBtn = document.getElementById("taskNextPageBtn");
+  if (prevBtn) prevBtn.disabled = taskPage <= 0;
+  if (nextBtn) nextBtn.disabled = taskPage >= totalPages - 1;
 }
 
 function renderTasks() {
@@ -1857,8 +1894,15 @@ function renderTasks() {
     return (order[a.task.status] ?? 9) - (order[b.task.status] ?? 9);
   });
 
-  if (tasks.length === 0) {
+  const totalCount = tasks.length;
+  const totalPages = taskPageSize > 0 ? Math.max(1, Math.ceil(totalCount / taskPageSize)) : 1;
+  if (taskPage >= totalPages) taskPage = Math.max(0, totalPages - 1);
+  const pageTasks = taskPageSize > 0 ? tasks.slice(taskPage * taskPageSize, (taskPage + 1) * taskPageSize) : tasks;
+  updateTaskPager(totalCount, pageTasks.length, totalPages);
+
+  if (pageTasks.length === 0) {
     taskNodes.clear();
+    smoothAnchors.clear();
     lastTaskSig = "";
     lastTaskMode = taskViewMode;
     container.innerHTML = '<div class="card" style="text-align:center;color:var(--muted);padding:28px;">No matching tasks. Paste a URL above to start a download.</div>';
@@ -1866,38 +1910,78 @@ function renderTasks() {
   }
 
   if (taskViewMode === "table") {
-    taskNodes.clear();
-    lastTaskSig = "";
-    lastTaskMode = "table";
-    container.innerHTML = '<div class="tbl-wrap"><table><thead><tr><th></th><th>Name</th><th>Device</th><th>Status</th><th>Progress</th><th>Speed</th><th>Actions</th></tr></thead><tbody>' +
-      tasks.map(({ device, task }) => {
-        const pct = task.total_length > 0 ? Math.min(100, (task.completed_length / task.total_length) * 100) : 0;
-        const key = device.device_id + ":" + task.gid;
-        return '<tr><td><input type="checkbox" data-sel-task="' + esc(key) + '" ' + (selectedTasks.has(key) ? "checked" : "") + '/></td>' +
-          '<td><b>' + esc(task.filename || task.gid) + '</b></td>' +
-          '<td class="mono">' + esc(device.device_id) + '</td>' +
+    let tbody = document.getElementById("taskTableBody");
+    if (lastTaskMode !== "table" || !tbody) {
+      taskNodes.clear();
+      smoothAnchors.clear();
+      lastTaskSig = "";
+      lastTaskMode = "table";
+      container.innerHTML = '<div class="tbl-wrap"><table><thead><tr><th></th><th>Name</th><th>Device</th><th>Status</th><th>Progress</th><th>Speed</th><th>Actions</th></tr></thead><tbody id="taskTableBody"></tbody></table></div>';
+      tbody = document.getElementById("taskTableBody");
+    }
+    const sig = pageTasks.map(x => x.device.device_id + ":" + x.task.gid + ":" + x.task.status).join("|");
+    const activeKeys = new Set(pageTasks.map(x => x.device.device_id + ":" + x.task.gid));
+    for (const [k, node] of taskNodes.entries()) {
+      if (!activeKeys.has(k)) { node.remove(); taskNodes.delete(k); }
+    }
+    const needReorder = sig !== lastTaskSig;
+    lastTaskSig = sig;
+
+    pageTasks.forEach(({ device, task }, idx) => {
+      const key = device.device_id + ":" + task.gid;
+      const pct = task.total_length > 0 ? Math.min(100, (task.completed_length / task.total_length) * 100) : 0;
+      let tr = taskNodes.get(key);
+      if (!tr || tr.dataset.status !== task.status) {
+        const next = document.createElement("tr");
+        next.dataset.taskKey = key;
+        next.dataset.status = task.status;
+        next.innerHTML =
+          '<td><input type="checkbox" class="t-chk" data-sel-task="' + esc(key) + '" /></td>' +
+          '<td class="t-name"><b></b></td>' +
+          '<td class="mono t-dev"></td>' +
           '<td><span class="badge ' + esc(task.status) + '">' + esc(task.status) + '</span></td>' +
-          '<td class="num">' + pct.toFixed(1) + '% (' + fmtBytes(task.completed_length) + '/' + fmtBytes(task.total_length) + ')</td>' +
-          '<td class="num">' + fmtBytes(task.download_speed) + '/s</td>' +
-          '<td>' + buildTaskButtonsHtml(device.device_id, task) + '</td></tr>';
-      }).join("") + '</tbody></table></div>';
+          '<td class="num t-prog"></td>' +
+          '<td class="num t-spd"></td>' +
+          '<td>' + buildTaskButtonsHtml(device.device_id, task) + '</td>';
+        if (tr && tr.parentNode === tbody) tbody.replaceChild(next, tr);
+        else tbody.appendChild(next);
+        tr = next;
+        taskNodes.set(key, tr);
+      }
+      const chk = tr.querySelector(".t-chk");
+      if (chk) chk.checked = selectedTasks.has(key);
+      const nm = tr.querySelector(".t-name b");
+      const nameTxt = task.filename || task.gid;
+      if (nm && nm.textContent !== nameTxt) nm.textContent = nameTxt;
+      const dv = tr.querySelector(".t-dev");
+      if (dv && dv.textContent !== device.device_id) dv.textContent = device.device_id;
+      const pr = tr.querySelector(".t-prog");
+      const prTxt = pct.toFixed(1) + "% (" + fmtBytes(task.completed_length) + "/" + fmtBytes(task.total_length) + ")";
+      if (pr && pr.textContent !== prTxt) pr.textContent = prTxt;
+      const sp = tr.querySelector(".t-spd");
+      const spTxt = fmtBytes(task.download_speed) + "/s";
+      if (sp && sp.textContent !== spTxt) sp.textContent = spTxt;
+      if (needReorder && tbody.children[idx] !== tr) {
+        tbody.insertBefore(tr, tbody.children[idx] || null);
+      }
+    });
     return;
   }
 
-  const sig = tasks.map(x => x.device.device_id + ":" + x.task.gid + ":" + x.task.status).join("|");
+  const sig = pageTasks.map(x => x.device.device_id + ":" + x.task.gid + ":" + x.task.status).join("|");
   if (lastTaskMode !== "cards") {
     container.innerHTML = "";
     taskNodes.clear();
   }
   lastTaskMode = "cards";
-  const activeKeys = new Set(tasks.map(x => x.device.device_id + ":" + x.task.gid));
+  const activeKeys = new Set(pageTasks.map(x => x.device.device_id + ":" + x.task.gid));
   for (const [k, node] of taskNodes.entries()) {
     if (!activeKeys.has(k)) { node.remove(); taskNodes.delete(k); }
   }
   const needReorder = sig !== lastTaskSig;
   lastTaskSig = sig;
 
-  tasks.forEach(({ device, task }, idx) => {
+  pageTasks.forEach(({ device, task }, idx) => {
     const key = device.device_id + ":" + task.gid;
     const pct = task.total_length > 0 ? Math.min(100, (task.completed_length / task.total_length) * 100) : 0;
     const rem = task.total_length > task.completed_length && task.download_speed > 0
@@ -2952,6 +3036,7 @@ async function submitQuickQueue(isGDrive = false) {
 }
 
 document.getElementById("advBatchQueueBtn")?.addEventListener("click", async () => {
+  const btn = document.getElementById("advBatchQueueBtn");
   const rawLines = (document.getElementById("advBatchUrls")?.value || "").split(/\\r?\\n/).map(l => l.trim()).filter(Boolean);
   const advDev = (document.getElementById("advDeviceSelect")?.value || "").trim();
   const dev = advDev || targetDevice();
@@ -2961,30 +3046,42 @@ document.getElementById("advBatchQueueBtn")?.addEventListener("click", async () 
   if (!rawLines.length) return toast("Paste one or more URLs in Batch Queue");
   if (!dev) return toast("Ensure a device is online");
 
-  let okCount = 0;
-  let failCount = 0;
+  const items = [];
+  let parseFail = 0;
   for (const line of rawLines) {
     const parts = line.split("|").map(s => s.trim());
     const info = classifyDownloadUrl(parts[0]);
-    if (!info.url) { failCount++; continue; }
+    if (!info.url) { parseFail++; continue; }
     const url = info.isDocs ? applyDocsExportFormat(info.url, docsFmt) : info.url;
     const filename = parts[1] || "";
     const engine = engineSel !== "auto" ? engineSel : (info.isFolder ? "gdown" : undefined);
-    try {
-      await apiAction({
-        action: "queue_download",
-        device_id: dev,
-        url,
-        ...(filename ? { filename } : {}),
-        ...(engine ? { engine } : {}),
-        ...(customDir ? { dir: customDir } : {}),
-      });
-      okCount++;
-    } catch { failCount++; }
+    items.push({
+      url,
+      ...(filename ? { filename } : {}),
+      ...(engine ? { engine } : {}),
+      ...(customDir ? { dir: customDir } : {}),
+    });
   }
-  if (okCount > 0) document.getElementById("advBatchUrls").value = "";
-  toast("Batch queued: " + okCount + " ok" + (failCount ? ", " + failCount + " failed" : ""));
-  fetchState();
+  if (!items.length) return toast("No valid URLs found");
+
+  if (btn) { btn.disabled = true; btn.textContent = "Queuing " + items.length + "..."; }
+  let okCount = 0;
+  let failCount = parseFail;
+  try {
+    for (let i = 0; i < items.length; i += 100) {
+      const chunk = items.slice(i, i + 100);
+      const res = await apiAction({ action: "batch_queue_download", device_id: dev, items: chunk });
+      okCount += Number(res.queued || 0);
+      failCount += Number(res.failed || 0);
+    }
+    if (okCount > 0) document.getElementById("advBatchUrls").value = "";
+    toast("Batch queued: " + okCount + " ok" + (failCount ? ", " + failCount + " failed" : ""));
+    fetchState();
+  } catch (err) {
+    toast("Batch queue error: " + err.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Queue Batch"; }
+  }
 });
 
 async function openDriveCookiesModal() {
@@ -3109,17 +3206,46 @@ document.getElementById("selectAllTasksBtn")?.addEventListener("click", () => {
   updateBatchBar(); renderTasks();
 });
 document.getElementById("batchClearSelBtn")?.addEventListener("click", () => { selectedTasks.clear(); updateBatchBar(); renderTasks(); });
-document.getElementById("batchPauseBtn")?.addEventListener("click", async () => {
-  for (const k of selectedTasks) { const [d, g] = k.split(":"); await apiAction({ action: "pause", device_id: d, gid: g }).catch(() => {}); }
-  selectedTasks.clear(); updateBatchBar(); fetchState();
+async function runBatchSelectedOp(op) {
+  const byDev = new Map();
+  for (const k of selectedTasks) {
+    const idx = k.indexOf(":");
+    if (idx <= 0) continue;
+    const d = k.slice(0, idx);
+    const g = k.slice(idx + 1);
+    if (!byDev.has(d)) byDev.set(d, []);
+    byDev.get(d).push(g);
+  }
+  for (const [d, gids] of byDev.entries()) {
+    await apiAction({ action: "batch_task_action", device_id: d, op, gids }).catch(() => {});
+  }
+  selectedTasks.clear();
+  updateBatchBar();
+  fetchState();
+}
+document.getElementById("batchPauseBtn")?.addEventListener("click", () => runBatchSelectedOp("pause"));
+document.getElementById("batchResumeBtn")?.addEventListener("click", () => runBatchSelectedOp("resume"));
+document.getElementById("batchStopBtn")?.addEventListener("click", () => runBatchSelectedOp("cancel"));
+document.getElementById("taskPageSizeSelect")?.addEventListener("change", (e) => {
+  taskPageSize = Number(e.target.value || 50);
+  taskPage = 0;
+  renderTasks();
 });
-document.getElementById("batchResumeBtn")?.addEventListener("click", async () => {
-  for (const k of selectedTasks) { const [d, g] = k.split(":"); await apiAction({ action: "resume", device_id: d, gid: g }).catch(() => {}); }
-  selectedTasks.clear(); updateBatchBar(); fetchState();
+document.getElementById("taskPrevPageBtn")?.addEventListener("click", () => {
+  if (taskPage > 0) { taskPage--; renderTasks(); }
 });
-document.getElementById("batchStopBtn")?.addEventListener("click", async () => {
-  for (const k of selectedTasks) { const [d, g] = k.split(":"); await apiAction({ action: "cancel", device_id: d, gid: g }).catch(() => {}); }
-  selectedTasks.clear(); updateBatchBar(); fetchState();
+document.getElementById("taskNextPageBtn")?.addEventListener("click", () => {
+  taskPage++;
+  renderTasks();
+});
+document.getElementById("purgeStoppedBtn")?.addEventListener("click", async () => {
+  const dev = targetDevice();
+  if (!dev) return toast("Select an online device first");
+  try {
+    await apiAction({ action: "purge_stopped", device_id: dev });
+    toast("Cleared completed/failed history on " + dev);
+    fetchState();
+  } catch (err) { toast("Clear failed: " + err.message); }
 });
 
 document.getElementById("newTermTabBtn")?.addEventListener("click", createTermTab);
