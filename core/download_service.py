@@ -136,12 +136,43 @@ class DownloadService:
         return await self.get_task(gid)
 
     async def resume(self, gid: str) -> DownloadTask:
-        """Resume a paused download."""
+        """Resume a paused download, or retry if it is in an error state."""
         if self._gdown.owns_gid(gid):
             return await self._gdown.resume(gid)
+        current = await self.get_task(gid)
+        if current.status == TaskStatus.ERROR:
+            return await self.retry(gid)
         await self._rpc.unpause(gid)
         await self.safe_save_session()
         return await self.get_task(gid)
+
+    async def retry(self, gid: str) -> DownloadTask:
+        """Retry an errored download using its existing URL, directory, and filename."""
+        if self._gdown.owns_gid(gid):
+            return await self._gdown.resume(gid)
+        current = await self.get_task(gid)
+        if current.status != TaskStatus.ERROR:
+            if current.status == TaskStatus.PAUSED:
+                await self._rpc.unpause(gid)
+                await self.safe_save_session()
+                return await self.get_task(gid)
+            return current
+        if not current.uris:
+            raise UrlUpdateError(f"Task {gid} has no source URL to retry; use Fix Link instead.")
+
+        preserved_dir = Path(current.dir_path) if current.dir_path else self._download_dir
+        preserved_name = current.filename or None
+        raw_url = current.uris[0]
+        try:
+            await self._rpc.remove_download_result(gid)
+        except (DownloadNotFoundError, RPCMethodError):
+            pass
+
+        return await self.queue_download(
+            raw_url=raw_url,
+            custom_filename=preserved_name,
+            target_dir=preserved_dir,
+        )
 
     async def cancel(self, gid: str, delete_partial: bool = False) -> None:
         """Cancel/remove a download and optionally remove partial files."""

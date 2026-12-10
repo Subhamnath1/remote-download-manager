@@ -329,6 +329,9 @@ class DeviceAgent:
                                 await self._service.pause(gid)
                             elif op == "resume":
                                 await self._service.resume(gid)
+                            elif op == "retry":
+                                await self._service.retry(gid)
+                                self._tracked.pop(gid, None)
                             elif op in ("cancel", "delete"):
                                 await self._service.cancel(gid, delete_partial=(op == "delete" or delete_partial))
                                 self._tracked.pop(gid, None)
@@ -350,6 +353,19 @@ class DeviceAgent:
 
             elif action == "resume":
                 task = await self._service.resume(str(payload["gid"]))
+                self.wake()
+                base_resp["task"] = task_to_dto(task)
+
+            elif action == "retry":
+                old_gid = str(payload["gid"])
+                task = await self._service.retry(old_gid)
+                if task.gid != old_gid:
+                    self._tracked.pop(old_gid, None)
+                self._tracked[task.gid] = _TrackedState(
+                    status=task.status,
+                    completed_bytes=task.completed_length,
+                    last_progress_ts=time.time(),
+                )
                 self.wake()
                 base_resp["task"] = task_to_dto(task)
 

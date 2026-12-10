@@ -565,7 +565,7 @@ export class DeviceHub extends DurableObject<Env> {
         const res = await this.sendRpc(deviceId, "purge_stopped");
         return Response.json({ ok: res.ok, error: res.error });
       }
-      if (action === "pause" || action === "resume") {
+      if (action === "pause" || action === "resume" || action === "retry") {
         const res = await this.sendRpc(deviceId, action, { gid: String(body.gid ?? "") });
         return Response.json({ ok: res.ok, task: res.task, error: res.error });
       }

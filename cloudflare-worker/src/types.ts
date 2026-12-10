@@ -108,6 +108,7 @@ export type HubOutboundCommand =
         | "batch_task_action"
         | "pause"
         | "resume"
+        | "retry"
         | "cancel"
         | "update_url"
         | "pause_all"

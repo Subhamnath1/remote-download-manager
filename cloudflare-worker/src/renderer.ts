@@ -113,6 +113,7 @@ export function buildTaskKeyboard(
   if (task.status === "error") {
     const rows: InlineButton[][] = [
       [
+        { text: "🔄 Retry", callback_data: encodeTaskCallback("r", deviceId, task.gid) },
         { text: "🔗 Update Link", callback_data: encodeTaskCallback("u", deviceId, task.gid) },
         { text: "🗑 Remove", callback_data: encodeTaskCallback("ck", deviceId, task.gid) },
       ],

@@ -796,6 +796,8 @@ export function renderLiveViewHtml(opts: {
               </select>
               <button class="btn sm" id="toggleTaskViewBtn"><span data-ico="grid"></span> Table</button>
               <button class="btn sm" id="selectAllTasksBtn"><span data-ico="check"></span> Select</button>
+              <button class="btn sm primary" id="retryAllErrBtn" style="display:none;" title="Retry all failed downloads"><span data-ico="refresh"></span> Retry All (0)</button>
+              <button class="btn sm danger" id="cleanErrBtn" style="display:none;" title="Remove all failed downloads"><span data-ico="trash"></span> Clean Errors (0)</button>
               <button class="btn sm" id="purgeStoppedBtn" title="Clear completed/failed history from aria2"><span data-ico="trash"></span> Clear Done</button>
             </div>
           </div>
@@ -804,6 +806,7 @@ export function renderLiveViewHtml(opts: {
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="btn sm" id="batchPauseBtn"><span data-ico="pause"></span> Pause Selected</button>
               <button class="btn sm" id="batchResumeBtn"><span data-ico="play"></span> Resume Selected</button>
+              <button class="btn sm primary" id="batchRetryBtn"><span data-ico="refresh"></span> Retry Selected</button>
               <button class="btn sm danger" id="batchStopBtn"><span data-ico="stop"></span> Stop Selected</button>
               <button class="btn sm" id="batchClearSelBtn">Clear</button>
             </div>
@@ -1862,6 +1865,17 @@ function renderTasks() {
   const container = document.getElementById("taskContainer");
   if (!container) return;
   let tasks = getScopedTasks();
+  const errTotal = tasks.filter(x => x.task.status === "error").length;
+  const retryAllBtn = document.getElementById("retryAllErrBtn");
+  const cleanErrBtn = document.getElementById("cleanErrBtn");
+  if (retryAllBtn) {
+    retryAllBtn.style.display = errTotal > 0 ? "inline-flex" : "none";
+    retryAllBtn.innerHTML = svgIcon("refresh", "ico-sm") + " Retry All (" + errTotal + ")";
+  }
+  if (cleanErrBtn) {
+    cleanErrBtn.style.display = errTotal > 0 ? "inline-flex" : "none";
+    cleanErrBtn.innerHTML = svgIcon("trash", "ico-sm") + " Clean Errors (" + errTotal + ")";
+  }
 
   if (!initialGidHandled && BOOT.gid && tasks.length > 0) {
     initialGidHandled = true;
@@ -2108,9 +2122,8 @@ function buildTaskButtonsHtml(devId, task) {
   }
   if (task.status === "error") {
     return (
-      (isGdown
-        ? '<button class="btn sm primary" data-op="resume" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("refresh", "ico-sm") + ' Retry</button>'
-        : '<button class="btn sm primary" data-op="link" data-dev="' + d + '" data-gid="' + g + '" data-name="' + fn + '">' + svgIcon("link", "ico-sm") + ' Fix Link</button>') +
+      '<button class="btn sm primary" data-op="retry" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("refresh", "ico-sm") + ' Retry</button>' +
+      (isGdown ? '' : '<button class="btn sm" data-op="link" data-dev="' + d + '" data-gid="' + g + '" data-name="' + fn + '">' + svgIcon("link", "ico-sm") + ' Fix Link</button>') +
       '<button class="btn sm danger" data-op="stop" data-dev="' + d + '" data-gid="' + g + '">' + svgIcon("trash", "ico-sm") + ' Clear</button>'
     );
   }
@@ -2119,9 +2132,9 @@ function buildTaskButtonsHtml(devId, task) {
 
 async function handleTaskOp(op, dev, gid, name) {
   try {
-    if (op === "pause" || op === "resume") {
+    if (op === "pause" || op === "resume" || op === "retry") {
       await apiAction({ action: op, device_id: dev, gid });
-      toast(op + " sent");
+      toast(op === "retry" ? "Retrying download" : op + " sent");
     } else if (op === "stop" || op === "delete") {
       await apiAction({ action: "cancel", device_id: dev, gid, delete_partial: op === "delete" });
       toast(op === "delete" ? "Deleted partial" : "Stopped");
@@ -3225,7 +3238,36 @@ async function runBatchSelectedOp(op) {
 }
 document.getElementById("batchPauseBtn")?.addEventListener("click", () => runBatchSelectedOp("pause"));
 document.getElementById("batchResumeBtn")?.addEventListener("click", () => runBatchSelectedOp("resume"));
+document.getElementById("batchRetryBtn")?.addEventListener("click", () => runBatchSelectedOp("retry"));
 document.getElementById("batchStopBtn")?.addEventListener("click", () => runBatchSelectedOp("cancel"));
+async function runAllErrorOp(op, btnEl, busyLabel, doneLabel) {
+  const errs = getScopedTasks().filter(x => x.task.status === "error");
+  if (!errs.length) return toast("No failed downloads to " + op);
+  const byDev = new Map();
+  for (const x of errs) {
+    if (!byDev.has(x.device.device_id)) byDev.set(x.device.device_id, []);
+    byDev.get(x.device.device_id).push(x.task.gid);
+  }
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = busyLabel; }
+  let ok = 0, fail = 0;
+  try {
+    for (const [d, gids] of byDev.entries()) {
+      for (let i = 0; i < gids.length; i += 100) {
+        const res = await apiAction({ action: "batch_task_action", device_id: d, op, gids: gids.slice(i, i + 100) });
+        ok += Number(res.succeeded || 0);
+        fail += Number(res.failed || 0);
+      }
+    }
+    toast(doneLabel + ": " + ok + " ok" + (fail ? ", " + fail + " failed" : ""));
+    fetchState();
+  } catch (err) {
+    toast("Error: " + err.message);
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+document.getElementById("retryAllErrBtn")?.addEventListener("click", (e) => runAllErrorOp("retry", e.currentTarget, "Retrying...", "Retried errors"));
+document.getElementById("cleanErrBtn")?.addEventListener("click", (e) => runAllErrorOp("cancel", e.currentTarget, "Cleaning...", "Cleaned errors"));
 document.getElementById("taskPageSizeSelect")?.addEventListener("change", (e) => {
   taskPageSize = Number(e.target.value || 50);
   taskPage = 0;
