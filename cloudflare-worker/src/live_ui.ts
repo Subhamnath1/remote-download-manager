@@ -613,7 +613,7 @@ export function renderLiveViewHtml(opts: {
       <div class="brand-logo">R5</div>
       <div class="brand-text">
         <div class="brand-title">RDM Control Center</div>
-        <div class="brand-sub">Nexus Mission v5</div>
+        <div class="brand-sub">Nexus Mission v5 · Bulk 100+</div>
       </div>
     </div>
 
@@ -1869,11 +1869,13 @@ function renderTasks() {
   const retryAllBtn = document.getElementById("retryAllErrBtn");
   const cleanErrBtn = document.getElementById("cleanErrBtn");
   if (retryAllBtn) {
-    retryAllBtn.style.display = errTotal > 0 ? "inline-flex" : "none";
+    retryAllBtn.style.display = (errTotal > 0 || activeFilter === "error") ? "inline-flex" : "none";
+    retryAllBtn.disabled = errTotal === 0;
     retryAllBtn.innerHTML = svgIcon("refresh", "ico-sm") + " Retry All (" + errTotal + ")";
   }
   if (cleanErrBtn) {
-    cleanErrBtn.style.display = errTotal > 0 ? "inline-flex" : "none";
+    cleanErrBtn.style.display = (errTotal > 0 || activeFilter === "error") ? "inline-flex" : "none";
+    cleanErrBtn.disabled = errTotal === 0;
     cleanErrBtn.innerHTML = svgIcon("trash", "ico-sm") + " Clean Errors (" + errTotal + ")";
   }
 
